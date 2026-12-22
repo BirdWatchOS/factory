@@ -143,6 +143,99 @@ describe("taking over the read-only view's code", () => {
     vi.doUnmock("@tiptap/pm/state");
   });
 
+  /**
+   * An editor with one code block, its pre 300px wide at left 0 and scrolled 82px when the read-
+   * only view left, that really takes focus, and whose focus scrolls the code to 30px. The caret's left on the page is `caretLeft` of its
+   * position; `visible` is where a visible line meets the left edge, or null when none does.
+   */
+  function focusingEditor(visible: number | null, caretLeft: (pos: number) => number) {
+    const log: string[] = [];
+    let left = 0;
+    const pre = {
+      get scrollLeft() {
+        return left;
+      },
+      set scrollLeft(value: number) {
+        left = value;
+        log.push(`scroll ${value}`);
+      },
+      scrollTop: 0,
+      scrollHeight: 20,
+      getBoundingClientRect: () => ({ top: 0, left: 0, right: 300, bottom: 20 }),
+      querySelector: () => ({}),
+    };
+    const block = { querySelector: () => pre, querySelectorAll: () => [] };
+    const inCode = { parent: { type: { spec: { code: true } } } };
+    let focused = false;
+    let chosen = 0;
+    const state = {
+      doc: { content: { size: 40 } },
+      selection: { head: 0, $head: inCode },
+      tr: {
+        setSelection: (selection: { pos: number }) => {
+          chosen = selection.pos;
+          return "tr";
+        },
+      },
+    };
+    const view = {
+      dom: {
+        querySelectorAll: (selector: string) => (selector === ".react-renderer" ? [] : [block]),
+        contains: () => true,
+      },
+      state,
+      dispatch: () => {
+        state.selection = { head: chosen, $head: inCode };
+        log.push(`caret ${chosen}`);
+      },
+      // Taking focus scrolls the code on its own, as the browser does to show the caret.
+      focus: () => {
+        focused = true;
+        left = 30;
+        log.push("focus");
+      },
+      hasFocus: () => focused,
+      posAtCoords: () => (visible === null ? null : { pos: visible }),
+      // Scrolled: a letter's left moves with the code's scroll.
+      coordsAtPos: (pos: number) => ({ left: caretLeft(pos) - left, top: 0 }),
+      domAtPos: () => ({ node: { nodeType: 1, closest: () => pre } }),
+      posAtDOM: () => 3,
+    };
+    vi.stubGlobal("getComputedStyle", () => ({ lineHeight: "20px", paddingTop: "0px" }));
+    return { editor: { isDestroyed: false, view } as never, log, pre };
+  }
+
+  async function keepWithSelection() {
+    vi.doMock("@tiptap/pm/state", () => ({
+      TextSelection: { create: (_doc: unknown, pos: number) => ({ pos }) },
+    }));
+    vi.resetModules();
+    const { keepCodeBlocks: keep } = await import("./editor-code-carry");
+    vi.doUnmock("@tiptap/pm/state");
+    return keep;
+  }
+
+  const codeFocus = { scroll: [{ left: 82, top: 0 }], focus: { block: 0, button: null } };
+
+  it("keeps the code's scroll and the caret in view once the editor has focus", async () => {
+    const keep = await keepWithSelection();
+    // The visible line meets the left edge at 17, 10px into the box.
+    const { editor, log, pre } = focusingEditor(17, (pos) => pos * 8 - 44);
+    keep(editor, codeFocus, true);
+    expect(log).toEqual(["scroll 82", "caret 17", "focus", "scroll 82"]);
+    expect(pre.scrollLeft).toBe(82);
+  });
+
+  it("scrolls the code to its start when no visible line reaches the left edge", async () => {
+    const keep = await keepWithSelection();
+    // The caret goes to the block's start (3), 82px left of the box: the code scrolls back to it,
+    // and its kept scroll is lost, the price of a caret that shows.
+    const { editor, log, pre } = focusingEditor(null, () => 0);
+    keep(editor, codeFocus, true);
+    expect(log).toEqual(["scroll 82", "caret 3", "focus", "scroll 82", "scroll 0"]);
+    expect(pre.scrollLeft).toBe(0);
+  });
+
   it("leaves focus alone when the person's own way in puts the caret elsewhere", () => {
     const { editor, log } = editorWithBlock();
     keepCodeBlocks(

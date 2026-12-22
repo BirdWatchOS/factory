@@ -20,6 +20,7 @@ vi.mock("react-hotkeys-hook", () => ({
 import {
   createUndo,
   holdUndoNotices,
+  runLatestUndo,
   showUndoNotice,
   startTaskChange,
   UNDO_NOTICE_ID_PREFIX,
@@ -134,9 +135,10 @@ describe("an Undo's notice", () => {
   beforeEach(() => {
     for (const id of open.keys()) toasts.close(id);
     toasts.add.mockReset();
-    toasts.add.mockImplementation((options: { id: string; onClose?: () => void }) => {
-      open.set(options.id, options);
-      return options.id;
+    toasts.add.mockImplementation((options: { id?: string; onClose?: () => void }) => {
+      const id = options.id ?? `toast-${toasts.add.mock.calls.length}`;
+      open.set(id, options);
+      return id;
     });
     toasts.close.mockReset();
     toasts.close.mockImplementation((id: string) => {
@@ -164,6 +166,57 @@ describe("an Undo's notice", () => {
       "Undone for 1 task. #139 changed since.",
       "Undone for 2 tasks.",
     ]);
+  });
+
+  const titles = () => shown().map((each) => (each as { title?: string }).title);
+
+  /** A change to #163 whose Undo answers when `answer` is called. */
+  function slowUndoneChange() {
+    let answer!: () => void;
+    const sent = new Promise<void>((resolve) => (answer = resolve));
+    const undo = createUndo(
+      Promise.resolve("saved"),
+      async (): Promise<UndoOutcome> => {
+        await sent;
+        return { notice: { type: "success", title: "Undone for #163." }, keep: true };
+      },
+      { pending: "Undoing #163…" },
+    );
+    const change = startTaskChange(() => void undo.run());
+    change.show({ type: "success", title: "Moved #163 to In Review" });
+    return { answer };
+  }
+
+  it("shows a slow Undo's result once it answers, after its change toast has closed", async () => {
+    vi.useFakeTimers();
+    const { answer } = slowUndoneChange();
+    expect(titles()).toEqual(["Moved #163 to In Review"]);
+    // Mod+Z: the change toast closes at once.
+    expect(runLatestUndo()).toBe(true);
+    expect(titles()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(UNDO_PENDING_MS);
+    expect(titles()).toEqual(["Undoing #163…"]);
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(titles()).toEqual(["Undone for #163."]);
+    vi.useRealTimers();
+  });
+
+  it("gives up the Undoing notice to a newer change's toast; the result waits for it", async () => {
+    vi.useFakeTimers();
+    const { answer } = slowUndoneChange();
+    runLatestUndo();
+    await vi.advanceTimersByTimeAsync(UNDO_PENDING_MS);
+    const newer = startTaskChange(() => {});
+    newer.show({ type: "success", title: "Set the priority of #162 to High" });
+    // The Undoing notice would cover the newer toast's Undo button.
+    expect(titles()).toEqual(["Set the priority of #162 to High"]);
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(titles()).toEqual(["Set the priority of #162 to High"]);
+    newer.end();
+    expect(titles()).toEqual(["Undone for #163."]);
+    vi.useRealTimers();
   });
 
   it("waits while a change toast with Undo shows", () => {

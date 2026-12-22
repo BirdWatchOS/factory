@@ -53,6 +53,7 @@ import {
   type KeyboardEvent,
   type RefObject,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -196,6 +197,12 @@ export interface NewTaskDialogProps {
   /** The status and priority the form starts with. */
   preset?: NewTaskPreset | undefined;
   onCreated?: ((taskId: string) => void) | undefined;
+  /**
+   * What gets focus back when the dialog closes, for an opener that goes away as the dialog
+   * opens: a menu item (the menu's trigger gets it instead) or the quick switcher (what had
+   * focus before it). Without it, or when it gives null, what had focus as the dialog opened.
+   */
+  returnFocus?: (() => HTMLElement | null) | undefined;
 }
 
 /** The open form's way of closing, which asks first while files upload. */
@@ -226,13 +233,21 @@ export function NewTaskDialog({
   links = NO_LINKS,
   preset,
   onCreated,
+  returnFocus,
 }: NewTaskDialogProps) {
   const closeGuardRef: CloseGuard = useRef(null);
-  // The dialog opens from a key (C), a button or a row, none of them its trigger: what had focus
-  // is read as it opens, before focus moves into the title (a microtask later).
+  // The dialog opens from a key (C), a button or a row, none of them its trigger. Base UI (the
+  // dialog library) remembers what had focus only once its popup element is set, after focus has
+  // moved into the title, so it would send focus back to the title, gone by then. What had focus
+  // is read here as the dialog opens instead, before focus moves into the title.
   const opener = useRef<HTMLElement | null>(null);
+  const openerNow = useEffectEvent(
+    () =>
+      openerOf(returnFocus?.() ?? null, document.body) ??
+      openerOf(document.activeElement, document.body),
+  );
   useLayoutEffect(() => {
-    if (open) opener.current = openerOf(document.activeElement, document.body);
+    if (open) opener.current = openerNow();
   }, [open]);
   // Closed (Escape, Discard, Create): focus left on the page goes back to the opener, a frame
   // later, once the dialog has gone.

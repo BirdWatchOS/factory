@@ -51,7 +51,7 @@ import {
   UserRoundIcon,
   XIcon,
 } from "lucide-react";
-import { type ReactNode, type Ref, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useState } from "react";
 
 import { Chip } from "~/components/chip";
 import { CountTotal } from "~/components/count-badge";
@@ -64,7 +64,16 @@ import {
 import { TaskStatusGlyph, taskStatusLabel } from "~/components/task-status";
 import { actorName, TASK_STATUS_IDS, type TaskPriority, type TaskStatus } from "~/lib/board";
 
-import { findDraft, findFollow, findQuery, findTyped, findWrote } from "./find-box";
+import {
+  FIND_SETTLE_MS,
+  findDraft,
+  findFollow,
+  findQuery,
+  findSettled,
+  findSettling,
+  findTyped,
+  findWrote,
+} from "./find-box";
 import { taskQueries } from "./queries";
 import {
   activeFilters,
@@ -262,6 +271,12 @@ export function TaskToolbar({
   const [draft, setDraft] = useState(() => findDraft(search.q));
   const followed = findFollow(draft, search.q);
   if (followed !== draft) setDraft(followed);
+  // Older writes the URL skipped are let go once it has shown the latest one for a while.
+  useEffect(() => {
+    if (!findSettling(followed)) return;
+    const timer = setTimeout(() => setDraft(findSettled), FIND_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [followed]);
   const text = followed.text;
   const setText = (value: string) => setDraft((current) => findTyped(current, value));
   const writeText = useDebouncedCallback(

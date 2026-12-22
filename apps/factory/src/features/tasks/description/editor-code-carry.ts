@@ -200,7 +200,11 @@ export function keepCodeBlocks(editor: Editor, carry: CodeCarry, focus: boolean)
   view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)));
   view.focus();
   // Putting the caret in may scroll the code to it; the code stays where it was, and the caret
-  // shows there (when it went to the block's start, the code scrolls to it).
+  // shows there. In this order: revealCodeCaret does nothing before the editor has focus, and
+  // the kept scroll must come before it. When no visible line reaches the left edge (the lines
+  // that show are shorter than how far the code is scrolled), the caret went to the block's
+  // start, and the code scrolls back to it: its kept scroll is lost, the price of a caret that
+  // shows.
   applyCodeScroll(pres, carry);
   revealCodeCaret(view);
 }

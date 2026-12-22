@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { findDraft, findFollow, findQuery, findTyped, findWrote, type FindDraft } from "./find-box";
+import {
+  findDraft,
+  findFollow,
+  findQuery,
+  findSettled,
+  findSettling,
+  findTyped,
+  findWrote,
+  type FindDraft,
+} from "./find-box";
 
 const WAIT = 250;
 
@@ -91,6 +100,51 @@ describe("find box", () => {
     draft = findWrote(findTyped(draft, "bul"), "bul");
     draft = findFollow(draft, "bul");
     expect(draft).toEqual({ text: "bul", seen: "bul", sent: [] });
+  });
+
+  it("lets go of skipped writes, then follows Clear filters", () => {
+    // b, cleared, b again; the URL jumps from none straight to the last b.
+    let draft: FindDraft = findWrote(findTyped(findDraft(undefined), "b"), "b");
+    draft = findWrote(findTyped(draft, ""), undefined);
+    draft = findWrote(findTyped(draft, "b"), "b");
+    draft = findFollow(draft, "b");
+    expect(draft.text).toBe("b");
+    expect(findSettling(draft)).toBe(true);
+    draft = findSettled(draft);
+    expect(draft).toEqual({ text: "b", seen: "b", sent: [] });
+    // Clear filters: the URL's q goes away, and the box follows.
+    expect(findFollow(draft, undefined)).toEqual({ text: "", seen: undefined, sent: [] });
+  });
+
+  it("lets go of a skipped write the URL already showed the value after", () => {
+    // q=bug: "bugs", then back to "bug"; the URL never shows "bugs".
+    let draft: FindDraft = findFollow(findDraft("bug"), "bug");
+    draft = findWrote(findTyped(draft, "bugs"), "bugs");
+    draft = findWrote(findTyped(draft, "bug"), "bug");
+    draft = findFollow(draft, "bug");
+    expect(findSettling(draft)).toBe(true);
+    draft = findSettled(draft);
+    expect(findFollow(draft, "bugs")).toEqual({ text: "bugs", seen: "bugs", sent: [] });
+  });
+
+  it("keeps waiting writes while the URL has not shown the latest", () => {
+    let draft: FindDraft = findWrote(findTyped(findDraft(undefined), "b"), "b");
+    draft = findWrote(findTyped(draft, "bu"), "bu");
+    draft = findFollow(draft, "b");
+    expect(findSettling(draft)).toBe(false);
+    expect(findSettled(draft)).toBe(draft);
+    expect(findFollow(draft, "bu")).toEqual({ text: "bu", seen: "bu", sent: [] });
+  });
+
+  it("comes back to the latest write when a let-go write still arrives", () => {
+    // The URL showed the first b; none and the last b were still on their way.
+    let draft: FindDraft = findWrote(findTyped(findDraft(undefined), "b"), "b");
+    draft = findWrote(findTyped(draft, ""), undefined);
+    draft = findWrote(findTyped(draft, "b"), "b");
+    draft = findSettled(findFollow(draft, "b"));
+    draft = findFollow(draft, undefined);
+    expect(draft.text).toBe("");
+    expect(findFollow(draft, "b")).toEqual({ text: "b", seen: "b", sent: [] });
   });
 
   it("follows Back to another q", () => {

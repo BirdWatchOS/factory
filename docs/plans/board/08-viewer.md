@@ -278,7 +278,8 @@ the task panel when it opens as a sheet in a narrow window. One change toast sho
 newer change closes the older one's, with its Undo, and so does a change without an Undo of its
 own (a label change, a rename). Pressing Undo shows
 the earlier values at once, and a notice says what it did ("Undone for #12."). When the Undo
-takes a moment, a notice says "Undoing #12…" until that result takes its place.
+takes a moment, a notice says "Undoing #12…" until that result takes its place. A newer
+change's notice closes it, and the result waits until that notice closes.
 Its call waits for the change to be saved and puts back what the server saved, once however often
 it is pressed. Undo is refused when someone changed the task since (`409 task_changed`): the
 change shows again, and a notice says so. A newer Undo's notice replaces an older one only when

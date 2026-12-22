@@ -52,6 +52,8 @@ const shownNotices = new Map<string, string>();
 const waitingNotices: UndoNotice[] = [];
 /** The change toasts with Undo that show now. */
 const holds = new Set<object>();
+/** The "Undoing #12…" notices that show now, by toast id. */
+const pendingNotices = new Set<string>();
 
 /** Which notices replace each other: every success, else only the same words. */
 function noticeKind(notice: UndoNotice): string {
@@ -97,6 +99,9 @@ export function showUndoNotice(notice: UndoNotice): void {
 export function holdUndoNotices(): () => void {
   const hold = {};
   holds.add(hold);
+  // An Undo still on its way gives up its notice too; its result waits like the rest.
+  for (const id of pendingNotices) toastManager.close(id);
+  pendingNotices.clear();
   return () => {
     if (!holds.delete(hold) || holds.size > 0) return;
     for (const notice of waitingNotices.splice(0)) addNotice(notice);
@@ -108,14 +113,17 @@ export const UNDO_PENDING_MS = 400;
 
 /**
  * Says an Undo is on its way ("Undoing #12…"), unless a change toast with Undo shows (it would
- * cover its Undo button). Answers how to close it.
+ * cover its Undo button); a change toast that opens later closes it. Answers how to close it.
  */
 function showPendingNotice(title: string): () => void {
   if (holds.size > 0) return () => {};
   noticeCount += 1;
   const id = `${UNDO_NOTICE_ID_PREFIX}${noticeCount}`;
+  pendingNotices.add(id);
   toastManager.add({ id, type: "loading", title, timeout: 0 });
-  return () => toastManager.close(id);
+  return () => {
+    if (pendingNotices.delete(id)) toastManager.close(id);
+  };
 }
 
 /** The notice when an Undo failed in a way the server did not explain. */
