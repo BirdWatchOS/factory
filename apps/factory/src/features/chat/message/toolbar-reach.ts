@@ -147,14 +147,26 @@ export function waitForReach(row: Element, show: () => void): boolean {
 }
 
 // A tooltip opened from inside a row is a popup outside it, and the pointer can move onto it: from
-// the time down toward the text, or up from a mention. The row would lose its hover there, and its
-// toolbar with it, so the toolbar stays while the pointer is on the tooltip, and goes once the
-// pointer moves on anywhere but back to the row.
+// the time up toward the toolbar, or up from a mention. The row would lose its hover there, and its
+// toolbar with it, so the toolbar stays while the pointer is on the tooltip. When the pointer moves
+// off it, back to the row the toolbar stays; on its way to the toolbar (the time's tooltip ends a
+// few pixels left of it, over the row above) the toolbar stays as on a way from the row itself
+// (keepWhileReaching); anywhere else it goes. The move off is heard as the tooltip's pointerout,
+// before the element entered hears pointerover, so a row crossed on the way waits.
 
 /** The shared tooltip's popup (vendor/t3code/components/ui/tooltip.tsx). */
 const TOOLTIP_POPUP = '[data-slot="tooltip-popup"]';
 
-let onTooltip: { row: Element; hide: () => void } | null = null;
+interface OnTooltip {
+  row: Element;
+  hide: () => void;
+  /** Where the row's toolbar is now, or null when it has none. */
+  toolbar: (() => Box | null) | undefined;
+  /** The last point on the tooltip: the course off it is measured from there. */
+  last: Point | null;
+}
+
+let onTooltip: OnTooltip | null = null;
 
 function inTooltip(target: EventTarget | null): boolean {
   const element = target as Partial<Element> | null;
@@ -164,10 +176,37 @@ function inTooltip(target: EventTarget | null): boolean {
 function onTooltipMove(event: PointerEvent) {
   const current = onTooltip;
   if (!current || event.pointerType === "touch") return;
-  const target = event.target;
-  if (inTooltip(target)) return;
-  // Back on the row, which shows its toolbar on its own; anywhere else, the toolbar goes.
-  leaveTooltip(!current.row.contains(target as Node | null));
+  const point = { x: event.clientX, y: event.clientY };
+  if (inTooltip(event.target)) {
+    current.last = point;
+    return;
+  }
+  // The tooltip went from under the pointer without a pointerout.
+  leaveTooltipFor(event.target, point);
+}
+
+function onTooltipOut(event: PointerEvent) {
+  if (!onTooltip || event.pointerType === "touch") return;
+  if (!inTooltip(event.target) || inTooltip(event.relatedTarget)) return;
+  leaveTooltipFor(event.relatedTarget, { x: event.clientX, y: event.clientY });
+}
+
+/** The pointer moved off the tooltip, to `next` at `point`. */
+function leaveTooltipFor(next: EventTarget | null, point: Point) {
+  const current = onTooltip;
+  if (!current) return;
+  leaveTooltip(false);
+  // Back on the row, which shows its toolbar on its own.
+  if (current.row.contains(next as Node | null)) return;
+  const box = current.toolbar?.() ?? null;
+  if (
+    box &&
+    current.last &&
+    keepWhileReaching(current.row, current.last, point, box, current.hide)
+  ) {
+    return;
+  }
+  current.hide();
 }
 
 function leaveTooltip(hide: boolean) {
@@ -175,20 +214,29 @@ function leaveTooltip(hide: boolean) {
   if (!current) return;
   onTooltip = null;
   window.removeEventListener("pointermove", onTooltipMove, { capture: true });
+  window.removeEventListener("pointerout", onTooltipOut, { capture: true });
   if (hide) current.hide();
 }
 
 /**
- * The pointer left `row` for `next`. When `next` is in a tooltip, the row's toolbar stays until
- * the pointer moves off the tooltip to somewhere outside the row, and true is returned; `hide`
- * runs then. Otherwise false. Only the tooltip of the trigger under the pointer is open, so a
- * tooltip the pointer moves onto straight from the row is one of the row's own.
+ * The pointer left `row` for `next`, at `at`. When `next` is in a tooltip, the row's toolbar stays
+ * until the pointer moves off the tooltip to somewhere outside the row, other than on its way to
+ * the toolbar (`toolbar` says where it is), and true is returned; `hide` runs then. Otherwise
+ * false. Only the tooltip of the trigger under the pointer is open, so a tooltip the pointer moves
+ * onto straight from the row is one of the row's own.
  */
-export function keepWhileOnTooltip(row: Element, next: EventTarget | null, hide: () => void) {
+export function keepWhileOnTooltip(
+  row: Element,
+  next: EventTarget | null,
+  hide: () => void,
+  toolbar?: () => Box | null,
+  at?: Point,
+) {
   leaveTooltip(true);
   if (!inTooltip(next)) return false;
-  onTooltip = { row, hide };
+  onTooltip = { row, hide, toolbar, last: at ?? null };
   window.addEventListener("pointermove", onTooltipMove, { capture: true, passive: true });
+  window.addEventListener("pointerout", onTooltipOut, { capture: true, passive: true });
   return true;
 }
 

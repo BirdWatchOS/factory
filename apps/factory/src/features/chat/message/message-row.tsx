@@ -336,15 +336,19 @@ export function MessageRow({
     const quietRow = quietFocus.current && focused === self;
     if (!quietRow && self.contains(focused)) return;
     const hide = () => setEngaged(false);
-    // The pointer moved onto one of the row's tooltips: the toolbar stays while it is there.
-    if (keepWhileOnTooltip(self, event.relatedTarget, hide)) return;
+    const toolbarBox = () => {
+      const toolbar = place === "hidden" ? null : self.querySelector(':scope > [role="toolbar"]');
+      return toolbar ? toolbar.getBoundingClientRect() : null;
+    };
+    const to = { x: event.clientX, y: event.clientY };
+    // The pointer moved onto one of the row's tooltips: the toolbar stays while it is there, and
+    // on the way from it to the toolbar.
+    if (keepWhileOnTooltip(self, event.relatedTarget, hide, toolbarBox, to)) return;
     // The pointer left on its way up to the toolbar, over the gap or the row above: the toolbar
     // stays until it arrives or turns away.
-    const toolbar = place === "hidden" ? null : self.querySelector(':scope > [role="toolbar"]');
+    const box = toolbarBox();
     const from = lastPoint.current;
-    const to = { x: event.clientX, y: event.clientY };
-    if (toolbar && from && keepWhileReaching(self, from, to, toolbar.getBoundingClientRect(), hide))
-      return;
+    if (box && from && keepWhileReaching(self, from, to, box, hide)) return;
     hide();
   };
 

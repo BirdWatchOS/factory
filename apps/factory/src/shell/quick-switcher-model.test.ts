@@ -557,11 +557,11 @@ describe("pickRecentRoots", () => {
 
 describe("searchCutText", () => {
   it("says how many messages matched when the switcher shows only one page of them", () => {
-    expect(searchCutText(20, 57)).toBe("20 of 57 matching messages shown.");
+    expect(searchCutText(20, 57)).toBe("20 of 57 matches shown.");
   });
 
   it("says the server stopped counting at 1,000", () => {
-    expect(searchCutText(20, 1000, true)).toBe("20 of 1,000+ matching messages shown.");
+    expect(searchCutText(20, 1000, true)).toBe("20 of 1,000+ matches shown.");
   });
 
   it("says nothing when every match is shown, or none is", () => {

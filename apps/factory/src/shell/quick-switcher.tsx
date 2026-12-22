@@ -387,7 +387,7 @@ function SwitcherContent({
 }
 
 /**
- * "20 of 57 matching messages shown.", read out politely. The status line stays mounted, empty,
+ * "20 of 57 matches shown.", read out politely. The status line stays mounted, empty,
  * while a query is typed, and the text fills it: screen readers skip a live region that appears
  * with its text, so the count is read the first time too. The hint to narrow the search leaves
  * the line at phone width, so the count always fits.
