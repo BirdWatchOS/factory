@@ -90,6 +90,8 @@ export function TwoTexts({
         ].map(({ key, side }) => (
           <section
             aria-label={side.label}
+            // Its code blocks' regions are named after it: "Code, ts, Before" (scroll-region.ts).
+            data-code-place={side.label}
             className={cn(
               "min-h-0 min-w-0 overflow-y-auto rounded-lg border border-border p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring",
               tab !== key && "max-sm:hidden",
@@ -98,9 +100,15 @@ export function TwoTexts({
             // A long text scrolls here: the keyboard reaches it too.
             tabIndex={0}
           >
-            <h3 className="mb-2 text-xs font-medium text-muted-foreground max-sm:hidden">
+            {/* Not a heading: a text shown here (the description history's versions) has
+                headings of its own at any level, and a heading after them skipped levels. The
+                section's name already says which text it is. */}
+            <p
+              aria-hidden="true"
+              className="mb-2 text-xs font-medium text-muted-foreground max-sm:hidden"
+            >
               {side.label}
-            </h3>
+            </p>
             {side.body}
           </section>
         ))}

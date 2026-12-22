@@ -8,7 +8,7 @@
 // deleted) leaves the selection, as in Linear. Rows are read from the page in list order
 // ([data-select-id]).
 // While rows are selected, S, A, P and L open the bar's menus (task-keys.ts), and Mod+Z runs the
-// Undo of the last change while its toast shows.
+// Undo of the last change while it is being saved and while its toast shows.
 import { Checkbox } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/checkbox";
 import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";

@@ -138,23 +138,43 @@ function ownText(node: HastNode): string {
   return Array.isArray(children) ? children.map(ownText).join("") : "";
 }
 
-/** A checklist item's box: in the item, or in its first paragraph (a loose list). */
-function checklistBox(item: HastElement): HastElement | null {
+/** A checklist item's box and the nodes it sits in: the item's, or its first paragraph's. */
+function checklistBox(item: HastElement): { box: HastElement; inside: HastNode[] } | null {
   const first = item.children.find((child) => isElement(child));
   const inside =
     first && isElement(first) && first.tagName === "p" ? first.children : item.children;
   const box = inside.find((child) => isElement(child) && child.tagName === "input");
-  return box && isElement(box) ? box : null;
+  return box && isElement(box) ? { box, inside } : null;
 }
 
-/** Names each checklist box after its item's text, so a screen reader says which item it is. */
+/**
+ * Drops the space Markdown puts between a checklist box and its text, so the gap is the box's
+ * own margin alone (0.35em, chat.css), as in the description editor, where the text does not
+ * move sideways when the editor takes over.
+ */
+function trimAfterBox(inside: HastNode[], box: HastElement): void {
+  const at = inside.indexOf(box);
+  const next = inside[at + 1];
+  if (!next || !isText(next)) return;
+  const value = next.value.replace(/^[ \t]+/, "");
+  if (value === "") inside.splice(at + 1, 1);
+  else next.value = value;
+}
+
+/**
+ * Names each checklist box after its item's text, so a screen reader says which item it is, and
+ * drops the space after the box (trimAfterBox).
+ */
 function nameChecklistBoxes(parent: HastParent): void {
   for (const child of parent.children) {
     if (!isElement(child)) continue;
     if (child.tagName === "li") {
-      const box = checklistBox(child);
-      const name = box ? ownText(child).replace(/\s+/g, " ").trim().slice(0, 200) : "";
-      if (box && name !== "") box.properties = { ...box.properties, ariaLabel: name };
+      const found = checklistBox(child);
+      if (found) {
+        const name = ownText(child).replace(/\s+/g, " ").trim().slice(0, 200);
+        if (name !== "") found.box.properties = { ...found.box.properties, ariaLabel: name };
+        trimAfterBox(found.inside, found.box);
+      }
     }
     nameChecklistBoxes(child);
   }

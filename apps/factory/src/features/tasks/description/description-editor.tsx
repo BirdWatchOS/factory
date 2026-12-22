@@ -77,6 +77,7 @@ import {
   refreshFileImages,
   validDoc,
 } from "./extensions";
+import { applyCodeScroll, CODE_BLOCK, CODE_BLOCK_BUTTONS, type CodeCarry } from "./code-carry";
 import { descriptionImageUrl } from "./description-view";
 import { createFileInserter, type FileInserter } from "./file-image";
 import { mergeDescriptions } from "./merge";
@@ -119,6 +120,12 @@ export interface DescriptionEditorHandle {
   useTheirs: () => Promise<void>;
   /** Compare → Edit theirs: their text in the editor, the draft beside it to copy from. */
   editTheirs: () => Promise<void>;
+  /**
+   * Takes over the read-only view's code blocks as they were: each one's scroll, and keyboard
+   * focus in the block that had it (code-carry.ts). `focus`: false when the person's own way in
+   * (a click, Tab or a key) puts the caret elsewhere.
+   */
+  keepCode: (carry: CodeCarry, focus: boolean) => void;
 }
 
 /** How the person came in before the editor loaded: where they clicked, and what they typed. */
@@ -252,6 +259,62 @@ function enter(editor: Editor, entry: DescriptionEntry): void {
     const { from, to } = editor.state.selection;
     editor.view.dispatch(editor.state.tr.insertText(entry.typed, from, to));
   }
+}
+
+/**
+ * Where the caret goes in a scrolled code block that takes keyboard focus: on the first line whose
+ * text reaches the block's visible left edge, there, so the code stays where it is scrolled to
+ * and the arrow keys go on from what shows. null: no line reaches it (the caret then goes to the
+ * block's start).
+ */
+function visibleCodePosition(view: EditorView, pre: HTMLElement): number | null {
+  const box = pre.getBoundingClientRect();
+  const style = getComputedStyle(pre);
+  const line = Number.parseFloat(style.lineHeight) || 20;
+  const top = box.top + (Number.parseFloat(style.paddingTop) || 0);
+  const lines = Math.max(
+    1,
+    Math.round((pre.scrollHeight - (Number.parseFloat(style.paddingTop) || 0)) / line),
+  );
+  for (let index = 0; index < lines; index++) {
+    const y = top + (index + 0.5) * line;
+    if (y > box.bottom) break;
+    const found = view.posAtCoords({ left: box.left + 1, top: y });
+    if (!found) continue;
+    const at = view.coordsAtPos(found.pos);
+    if (at.left >= box.left - 1 && at.left <= box.right) return found.pos;
+  }
+  return null;
+}
+
+/**
+ * Takes over the read-only view's code blocks: their scroll, and focus (keepCode). Focus on a
+ * block's Download or Copy goes to the editor's same button; focus on its code puts the caret in
+ * the code.
+ */
+function keepCodeBlocks(editor: Editor, carry: CodeCarry, focus: boolean): void {
+  if (editor.isDestroyed) return;
+  const blocks = [...editor.view.dom.querySelectorAll(CODE_BLOCK)];
+  const pres = blocks.map((block) => block.querySelector<HTMLPreElement>("pre"));
+  applyCodeScroll(pres, carry);
+  if (!focus || !carry.focus) return;
+  const block = blocks[carry.focus.block];
+  if (!block) return;
+  if (carry.focus.button !== null) {
+    const buttons = block.querySelectorAll<HTMLElement>(CODE_BLOCK_BUTTONS);
+    buttons[carry.focus.button]?.focus({ preventScroll: true });
+    return;
+  }
+  const pre = pres[carry.focus.block];
+  if (!pre) return;
+  // The code's own element is the node's content: its start is the code's first character.
+  const code = pre.querySelector("code");
+  const pos =
+    visibleCodePosition(editor.view, pre) ?? (code ? editor.view.posAtDOM(code, 0) : null);
+  if (pos === null) return;
+  editor.chain().focus(pos, { scrollIntoView: false }).run();
+  // Putting the caret in may scroll the code to it; the code stays where it was.
+  applyCodeScroll(pres, carry);
 }
 
 /** A session ID for this editor: the server keeps one conflict draft per session. */
@@ -866,7 +929,8 @@ export default function DescriptionEditor({
     },
   });
 
-  useEffect(() => {
+  // Before the drawn effect below, so the task panel can reach the editor as it swaps in.
+  useLayoutEffect(() => {
     editorRef.current = editor;
   }, [editor]);
 
@@ -943,6 +1007,10 @@ export default function DescriptionEditor({
         const mine = current.text;
         await current.useTheirs();
         setTheirsDraft(mine);
+      },
+      keepCode: (carry, focus) => {
+        const current = editorRef.current;
+        if (current) keepCodeBlocks(current, carry, focus);
       },
     }),
     [],
