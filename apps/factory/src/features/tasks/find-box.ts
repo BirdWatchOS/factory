@@ -9,7 +9,10 @@
 // While you type, every q the box wrote is its own: a render that shows one of them, however
 // late or out of order, is the URL catching up, and the text stays. The box takes a new text
 // only from a change from outside:
-// - Back or Forward (popstate), which always brings the entry's q back;
+// - Back or Forward, which always brings the entry's q back. On dev, Next.js's render of the
+//   restored entry reached the box before its popstate listener did, so the box also tells by the
+//   history entry's key (the Navigation API's): an entry keeps its key across replaceState, and
+//   Back or Forward lands on another one that no navigation in the app made;
 // - a navigation in the app with a search of its own (a link, the switcher, the sidebar), or one
 //   that keeps the search but brings a q the box never wrote;
 // - a render with a q the box never wrote (a way in that sends no event).
@@ -84,6 +87,24 @@ interface Entry {
   /** The Tasks page's path, "/board/main/tasks". */
   path: string;
   state: FindState;
+  /** The key of the history entry the box types into (none without the Navigation API). */
+  key?: string | undefined;
+  /** Until when a navigation in the app to this page is on its way: its new entry is the box's. */
+  expectUntil?: number;
+}
+
+/** How long a navigation in the app may take to land and still have its new entry be the box's. */
+const EXPECT_MS = 10_000;
+
+/**
+ * The key of the history entry the window shows, from the Navigation API; none without it. It
+ * stays across replaceState and changes on Back or Forward and on a push.
+ */
+function historyKey(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  const navigation = (window as { navigation?: { currentEntry?: { key?: string } | null } })
+    .navigation;
+  return navigation?.currentEntry?.key ?? undefined;
 }
 
 const entries = new Map<string, Entry>();
@@ -104,7 +125,7 @@ function setState(board: string, state: FindState): void {
 export function findEntry(board: string, path: string, q: string | undefined): FindState {
   let entry = entries.get(board);
   if (!entry) {
-    entry = { path, state: findStart(q) };
+    entry = { path, state: findStart(q), key: historyKey() };
     entries.set(board, entry);
   }
   return entry.state;
@@ -147,6 +168,9 @@ export function typeFind(board: string, path: string, text: string, write: FindW
       typeof window === "undefined" ? undefined : queryOf(window.location.search),
     );
   setState(board, findTyped(state, text));
+  // Typing happens on the entry the window shows.
+  const typedOn = entries.get(board);
+  if (typedOn && typedOn.key === undefined) entries.set(board, { ...typedOn, key: historyKey() });
   let writer = writers.get(board);
   if (!writer) {
     writer = new Debouncer(
@@ -172,8 +196,21 @@ export function wroteFind(board: string, q: string | undefined): void {
 
 /** A render of the board's page shows the URL's q (findSeen). */
 export function seeFind(board: string, q: string | undefined): void {
-  const state = findNow(board);
-  if (state) setState(board, findSeen(state, q));
+  const entry = entries.get(board);
+  if (!entry) return;
+  const key = historyKey();
+  if (key !== undefined && key !== entry.key) {
+    const expected = entry.expectUntil !== undefined && Date.now() <= entry.expectUntil;
+    if (entry.key !== undefined && !expected) {
+      // Another history entry, and not one the app's own navigation made: Back or Forward. Its q
+      // is a change from outside, even one the box once wrote.
+      entries.set(board, { path: entry.path, state: findStart(q), key });
+      emit();
+      return;
+    }
+    entries.set(board, { ...entry, key, expectUntil: undefined });
+  }
+  setState(board, findSeen(entries.get(board)!.state, q));
 }
 
 /**
@@ -182,8 +219,14 @@ export function seeFind(board: string, q: string | undefined): void {
  */
 export function findPopState(pathname: string, search: string): void {
   for (const [board, entry] of entries) {
-    if (entry.path === pathname) setState(board, findStart(queryOf(search)));
-    else entries.delete(board);
+    if (entry.path === pathname) {
+      entries.set(board, {
+        path: entry.path,
+        state: findStart(queryOf(search)),
+        key: historyKey(),
+      });
+      emit();
+    } else entries.delete(board);
   }
 }
 
@@ -202,6 +245,8 @@ export function findNavigation(from: string, to: string, keepsSearch: boolean): 
     if (toUrl.pathname === entry.path) {
       const q = queryOf(toUrl.search);
       const stays = keepsSearch && fromPath === entry.path;
+      // Its new history entry, when it lands, is the box's own.
+      entries.set(board, { ...entry, expectUntil: Date.now() + EXPECT_MS });
       setState(board, stays ? findSeen(entry.state, q) : findStart(q));
     } else if (fromPath === entry.path) {
       entries.delete(board);
