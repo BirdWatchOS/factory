@@ -1,0 +1,74 @@
+// A list that scrolls under a resting pointer moves its rows under it, and the browser tells the
+// row now under the pointer that the pointer entered it, though the pointer never moved. A row
+// mounts its hover toolbar on that, and unmounts it from the row that slid away: two renders and
+// a toolbar's worth of new elements on every scroll step of a long thread. So a row takes such an
+// entry as hover only while the list scrolls. Once the scroll settles, the one row still under
+// the pointer gets its toolbar (whenScrollSettles): one row render per scroll, not one per step.
+
+/** How long after a scroll a pointer event that did not move counts as the list moving. */
+export const SCROLL_HOVER_MS = 250;
+
+let scrolledAt = Number.NEGATIVE_INFINITY;
+
+/** A list of message rows scrolled (its scroll event). */
+export function noteListScroll(now: number = performance.now()): void {
+  scrolledAt = now;
+}
+
+/**
+ * Whether a pointer event on a row came from the list scrolling under a resting pointer: no
+ * movement, right after a scroll. A pointer that moved, or one that rests while nothing scrolls
+ * (an edit ending under it), still counts.
+ */
+export function enteredByScroll(
+  event: Pick<PointerEvent, "movementX" | "movementY">,
+  now: number = performance.now(),
+): boolean {
+  return now - scrolledAt < SCROLL_HOVER_MS && event.movementX === 0 && event.movementY === 0;
+}
+
+interface Waiter {
+  run: () => void;
+  live: boolean;
+}
+
+/** The row that the list scrolled under the pointer last: only one row can be under it. */
+let waiter: Waiter | null = null;
+let timer: ReturnType<typeof setTimeout> | null = null;
+
+function arm(now: number): void {
+  if (timer !== null) return;
+  timer = setTimeout(settle, Math.max(0, scrolledAt + SCROLL_HOVER_MS - now));
+}
+
+function settle(): void {
+  timer = null;
+  const now = performance.now();
+  // Still scrolling: wait for the rest of the window after the latest scroll.
+  if (now - scrolledAt < SCROLL_HOVER_MS) {
+    arm(now);
+    return;
+  }
+  const settled = waiter;
+  waiter = null;
+  if (!settled) return;
+  requestAnimationFrame(() => {
+    if (settled.live) settled.run();
+  });
+}
+
+/**
+ * Runs `run` in an animation frame once the list has not scrolled for SCROLL_HOVER_MS. A row the
+ * list scrolled under a resting pointer calls it; `run` then checks the row is still hovered. A
+ * later call replaces the earlier one. Returns a cancel, for the pointer leaving the row.
+ */
+export function whenScrollSettles(run: () => void, now: number = performance.now()): () => void {
+  if (waiter) waiter.live = false;
+  const next: Waiter = { run, live: true };
+  waiter = next;
+  arm(now);
+  return () => {
+    next.live = false;
+    if (waiter === next) waiter = null;
+  };
+}

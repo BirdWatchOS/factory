@@ -81,16 +81,58 @@ function codeLine(line: string): string {
 const FENCE_LINE = /^ {0,3}(?:(?:\\?`){3,}|(?:\\?~){3,})(?: *[^`\s][^`]*)?(?: *|\\)$/;
 const HARD_BREAK = /(?: {2,}|\\)$/;
 
+/** The text of a typed line, without the Markdown escapes the composer added ("\\*" is "*"). */
+function unescaped(line: string): string {
+  return line.replace(HARD_BREAK, "").replace(/\\([!-/:-@[-`{-~])/g, "$1");
+}
+
+/** A paragraph's lines, with the code typed between fence lines shown the way a code block is. */
+interface TypedCode {
+  lines: string[];
+  /** It showed code. */
+  code: boolean;
+  /** It left code lines out. */
+  cut: boolean;
+}
+
 /**
- * A paragraph's lines without its fence lines, which the preview would show as raw "```ts": the
- * words stay, as in Slack. A hard break that ended the last kept line is dropped with them.
+ * A paragraph's lines with the code typed between fence lines as text shown as a real code block
+ * is: its first line as code, then " …" when it has more. The fence lines go, and the words
+ * around them stay, so code looks the same on every card. A hard break that ended the last kept
+ * line goes with them.
  */
-function withoutFenceLines(lines: string[]): string[] {
-  const kept = lines.filter((line) => !FENCE_LINE.test(line));
-  if (kept.length === lines.length) return lines;
+function withTypedCode(lines: readonly string[]): TypedCode {
+  const kept: string[] = [];
+  const chips = new Set<number>();
+  let code: string[] | null = null;
+  let cut = false;
+  const close = (body: readonly string[]) => {
+    const text = body.map(unescaped).filter((line) => line.trim());
+    if (text.length > 1) cut = true;
+    if (!text[0]) return;
+    chips.add(kept.length);
+    kept.push(codeLine(text[0].trim()) + (text.length > 1 ? " …" : ""));
+  };
+  for (const line of lines) {
+    if (FENCE_LINE.test(line)) {
+      if (code === null) code = [];
+      else {
+        close(code);
+        code = null;
+      }
+    } else if (code !== null) code.push(line);
+    else kept.push(line);
+  }
+  // A fence left open runs to the end of the paragraph, as a real one runs to the end of the post.
+  if (code !== null) close(code);
+  if (kept.length === lines.length && chips.size === 0)
+    return { lines: [...lines], code: false, cut };
   const last = kept.length - 1;
-  if (last >= 0) kept[last] = kept[last]!.replace(HARD_BREAK, "");
-  return kept;
+  // Code starts and ends its own line, as a block does.
+  const shown = kept.map((line, index) =>
+    index === last ? line.replace(HARD_BREAK, "") : chips.has(index) ? `${line}  ` : line,
+  );
+  return { lines: shown, code: chips.size > 0, cut };
 }
 
 function normalizedTitle(text: string): string {
@@ -120,7 +162,10 @@ export function previewMarkdown(text: string, title: string): TopicPreview {
         const raw = withoutImages(token).trim();
         const [head = "", ...rest] = raw.split("\n");
         const lines = skipTitle && sameTitle(titleOf(head), title) ? rest : [head, ...rest];
-        block = withoutFenceLines(lines).join("\n").trim();
+        const typed = withTypedCode(lines);
+        if (typed.code) rich = true;
+        if (typed.cut) cut = true;
+        block = typed.lines.join("\n").trim();
         break;
       }
       case "heading": {
@@ -148,11 +193,13 @@ export function previewMarkdown(text: string, title: string): TopicPreview {
               .filter(
                 (part) => part.type !== "list" && part.type !== "checkbox" && part.type !== "space",
               )
-              .map((part) =>
-                part.type === "text"
-                  ? withoutFenceLines(withoutImages(part).trim().split("\n")).join("\n").trim()
-                  : blockOf(part, false),
-              )
+              .map((part) => {
+                if (part.type !== "text") return blockOf(part, false);
+                const typed = withTypedCode(withoutImages(part).trim().split("\n"));
+                if (typed.code) rich = true;
+                if (typed.cut) cut = true;
+                return typed.lines.join("\n").trim();
+              })
               .filter(Boolean)
               .join(item.loose ? "\n\n" : "\n");
             if (item.task) content = content.replace(/^\[[ xX]\][ \t]+/, "");
@@ -304,28 +351,32 @@ export interface TopicFiles {
   thumbnails: FileView[];
   /** Every image of the opening post, the viewer's gallery. */
   images: FileView[];
-  /** The badge: "3 images", "report.pdf", "4 files", "2 images, 1 file". */
+  /**
+   * The badge for what the thumbnails do not show: "report.pdf", "4 files", "+2 images" (past the
+   * third image), "+1 image, 1 file". None when the thumbnails show every file.
+   */
   badge: { icon: "image" | "file"; text: string } | null;
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** The badge and thumbnails of a topic card, from its opening post's attachments only. */
+/** How many thumbnails a card shows. */
+const THUMBNAILS = 3;
+
 export function topicFiles(files: readonly FileView[] | undefined): TopicFiles {
   const { images, rest } = groupAttachments(files ?? []);
   const others = rest.map((entry) => entry.file);
+  const unshown = Math.max(0, images.length - THUMBNAILS);
+  const more = unshown > 0 ? `+${plural(unshown, "image")}` : null;
   let badge: TopicFiles["badge"] = null;
-  if (images.length > 0 && others.length === 0) {
-    badge = { icon: "image", text: plural(images.length, "image") };
-  } else if (images.length === 0 && others.length === 1) {
-    badge = { icon: "file", text: others[0]!.name };
-  } else if (images.length === 0 && others.length > 1) {
-    badge = { icon: "file", text: plural(others.length, "file") };
-  } else if (images.length > 0) {
+  if (others.length === 0) {
+    badge = more ? { icon: "image", text: more } : null;
+  } else {
+    const named = others.length === 1 ? others[0]!.name : plural(others.length, "file");
     badge = {
       icon: "file",
-      text: `${plural(images.length, "image")}, ${plural(others.length, "file")}`,
+      text: more ? `${more}, ${plural(others.length, "file")}` : named,
     };
   }
-  return { thumbnails: images.slice(0, 3), images, badge };
+  return { thumbnails: images.slice(0, THUMBNAILS), images, badge };
 }

@@ -3,6 +3,7 @@
 // popups is open), so a long channel does not carry hundreds of idle menus.
 // After t3code@cba2f06 apps/web/src/components/chat/MessagesTimeline.tsx (row actions) and
 // apps/web/src/components/ui/shared-tooltip.tsx.
+import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { Kbd } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/kbd";
 import {
@@ -20,16 +21,25 @@ import { threadSearch } from "~/lib/navigation";
 
 import { MessageMenu, QUICK_REACTIONS } from "./message-menu";
 import { useTimelineActions } from "./timeline-actions";
+import type { ToolbarPlace } from "./toolbar-place";
+
+/** The class for each named place (toolbar-place.ts); a number is a pixel offset inside the row. */
+export const TOOLBAR_PLACE_CLASS: Record<Exclude<ToolbarPlace, number>, string> = {
+  above: "bottom-[calc(100%-2px)]",
+  top: "-top-3",
+};
 
 const ADD_REACTION_TIP = { render: () => "Add reaction", contentKey: "add-reaction" } as const;
 const MORE_TIP = { render: () => "More actions", contentKey: "more-actions" } as const;
 
 export function MessageToolbar({
   message,
+  place = "above",
   onPopupChange,
   onMarkedUnread,
 }: {
   message: MessageView;
+  place?: ToolbarPlace;
   /** Whether one of the toolbar's popups is open, so the row keeps it mounted. */
   onPopupChange: (open: boolean) => void;
   /** "Mark unread from here" was chosen: where focus goes when the menu closes. */
@@ -56,8 +66,12 @@ export function MessageToolbar({
   return (
     <div
       aria-label="Message actions"
-      className="dropdown-glass absolute -top-4 end-2 z-10 flex items-center gap-0.5 rounded-lg p-0.5 shadow-sm pointer-coarse:hidden"
+      className={cn(
+        "dropdown-glass absolute end-2 z-10 flex items-center gap-0.5 rounded-lg p-0.5 shadow-sm pointer-coarse:hidden",
+        typeof place === "number" ? null : TOOLBAR_PLACE_CLASS[place],
+      )}
       role="toolbar"
+      style={typeof place === "number" ? { top: place } : undefined}
     >
       {canReact
         ? QUICK_REACTIONS.map((quick) => (
