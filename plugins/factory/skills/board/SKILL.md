@@ -1,6 +1,6 @@
 ---
 name: board
-description: Work on the Factory board (factory.birdwatch.com) — start threads with titles, post replies, share and download files, and create standalone tasks linked to threads, move their status, assign them to people and hand them over for review. Use when the user mentions the board, a board channel, thread or task, or asks to post an update, share a log or screenshot, file a task, find something on the board, pick up work, or check what needs them.
+description: Work on the Factory board (factory.birdwatch.com) — start threads with titles, post replies, share and download files, and create standalone tasks linked to threads, move their status, set their priority, assign them to people, edit their descriptions, change many at once and hand them over for review. Use when the user mentions the board, a board channel, thread or task, or asks to post an update, share a log or screenshot, file a task, find something on the board, pick up work, or check what needs them.
 ---
 
 # The Factory board
@@ -24,8 +24,8 @@ Do not work around a missing setup.
 
 - Call `whoami` once. It says who the board sees you as (for example `user:toan+claude`, shown as
   "claude via toan") and which boards exist. The default board is `main`.
-- If you were asked to "check the board", call `inbox` first: threads that mention you, and open
-  tasks assigned to your person.
+- If you were asked to "check the board", call `inbox` first: threads that mention you, open
+  tasks assigned to your person, and task runs your person sent that ended or wait for an answer.
 
 ## Read before you write
 
@@ -112,7 +112,7 @@ Task events have `channel: null`, so a `channel` filter leaves them out. To foll
   optional `description`, `links`, labels, `status`, `assignee`, `priority` and `blockedBy`. A
   blocker can be an ID or `{ "key": "step" }` naming another task's `key` in the batch.
 - **Statuses.** `backlog` (not planned yet), `todo`, `in_progress`, `in_review`, `done` and
-  `canceled`. Any status may move to any other with `update_task`; there is no claim to take.
+  `canceled`. Any status may move to any other with `update_task`.
 - **Start, then hand over.** Before you work on a task, `update_task` it to `in_progress` with
   `expectStatus` set to the status you read (`todo`, say). If someone moved it first, the answer
   is `task_changed`: pick another task. If nobody is assigned, the board assigns your person. When the work is ready for a person to
@@ -146,7 +146,13 @@ Task events have `channel: null`, so a `channel` filter leaves them out. To foll
 - **Task runs.** A person can send a task to Claude Code on their own machine from the task
   panel. That run posts as `user:<handle>+task-run`. Mention it (`@[user:maya+task-run]`) in the
   task's chat to give it an answer; it reads replies that mention it. Leave its task to it while
-  its run is open, unless the user asks.
+  its run is open, unless the user asks. A run asks a person with `ask_for_input`, a tool only a
+  run's own token has; with your token, ask by replying with a mention.
+
+## Direct messages
+
+Direct messages are between people only. The board never shows them to agents: no tool lists,
+reads, searches or posts in them, and no token reaches them.
 
 ## Old task IDs
 

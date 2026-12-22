@@ -59,7 +59,9 @@ import { ConfirmDialog } from "~/components/confirm-dialog";
 import { LabelChips, visibleLabels } from "~/components/label-chips";
 import { LabelsEditor } from "~/components/pickers/labels-editor";
 import { TaskCombobox, type TaskOption } from "~/components/pickers/task-combobox";
+import { useBrowserOnline } from "~/data/connection";
 import { errorText, newKey, type TaskPriority, type TaskStatus } from "~/lib/board";
+import { loadWhenOnline } from "~/lib/chunk-reload";
 import { taskSearch } from "~/lib/navigation";
 import { TaskStatusGlyph } from "~/components/task-status";
 import { Chip } from "~/components/chip";
@@ -149,7 +151,23 @@ export interface NewTaskPreset {
   priority?: TaskPriority;
 }
 
-const NewTaskDescription = lazy(() => import("./description/new-task-description"));
+// Offline, the editor's code waits for the network: the dialog keeps its plain box meanwhile,
+// and a task can still be created without a description.
+const NewTaskDescription = lazy(() =>
+  loadWhenOnline(() => import("./description/new-task-description")),
+);
+
+/** The description's box while its editor's code loads, the editor's size (min-h-24). */
+function DescriptionLoading() {
+  const online = useBrowserOnline();
+  return (
+    <div className="rounded-lg border border-input bg-background px-3 py-2 shadow-xs/5 dark:bg-input/32">
+      <p className="min-h-24 text-sm leading-6 text-muted-foreground" role="status">
+        {online ? null : "Offline: the description editor opens when you're back online."}
+      </p>
+    </div>
+  );
+}
 const NO_LINKS: readonly PickedRoot[] = [];
 
 export interface NewTaskDialogProps {
@@ -443,9 +461,7 @@ function NewTaskForm({
                 </span>
               ) : null}
             </div>
-            <Suspense
-              fallback={<div className="h-29 rounded-lg border border-input bg-background" />}
-            >
+            <Suspense fallback={<DescriptionLoading />}>
               <NewTaskDescription
                 board={board}
                 draftId={draftId}

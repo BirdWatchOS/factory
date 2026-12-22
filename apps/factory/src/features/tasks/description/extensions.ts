@@ -33,6 +33,7 @@ import {
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import type { StepMap } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { ReactNodeViewRenderer } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 
 import { statusGlyphElement, type TaskStatus } from "~/components/task-status";
@@ -42,6 +43,7 @@ import { applyTidyEscaping, tidyMarkdown } from "~/features/chat/composer/markdo
 import type { TriggerStore } from "~/features/chat/composer/use-trigger-state";
 import { fileUrl } from "~/features/files/file-urls";
 
+import { CodeBlockView } from "./code-block-view";
 import { createSlashCommand } from "./slash-menu";
 import { createTaskReference } from "./task-ref-suggestion";
 
@@ -506,6 +508,13 @@ const DescriptionParagraph = Paragraph.extend({
  * text stays as typed.
  */
 const DescriptionCodeBlock = CodeBlock.extend({
+  // Drawn in Streamdown's frame, as the read-only view draws it (code-block-view.tsx).
+  addNodeView() {
+    return ReactNodeViewRenderer(CodeBlockView, {
+      className: "description-code-block",
+      contentDOMElementTag: "span",
+    });
+  },
   addInputRules() {
     return [
       textblockTypeInputRule({ find: /^```[ \t]$/, type: this.type }),

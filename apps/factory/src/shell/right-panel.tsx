@@ -62,7 +62,12 @@ const PANEL_SELECTOR = "[data-right-panel]";
 function samePanel(a: PanelContent | null, b: PanelContent | null): boolean {
   if (a === null || b === null) return a === b;
   if (a.kind === "thread" && b.kind === "thread") {
-    return a.thread === b.thread && a.message === b.message && a.fromFiles === b.fromFiles;
+    return (
+      a.thread === b.thread &&
+      a.message === b.message &&
+      a.fromFiles === b.fromFiles &&
+      a.task === b.task
+    );
   }
   if (a.kind === "details" && b.kind === "details") return a.channel === b.channel;
   if (a.kind === "files" && b.kind === "files") {
@@ -74,7 +79,7 @@ function samePanel(a: PanelContent | null, b: PanelContent | null): boolean {
 function panelLabel(content: PanelContent | null): string {
   if (content?.kind === "details") return `#${content.channel} details`;
   if (content?.kind === "files") return "Files";
-  if (content?.kind === "thread") return `Thread #${content.thread}`;
+  if (content?.kind === "thread") return `${content.task ? "Task" : "Thread"} #${content.thread}`;
   return "Panel";
 }
 
@@ -195,6 +200,7 @@ function PanelBody({
                   id={String(content.thread)}
                   key={key}
                   onClose={onClose}
+                  task={content.task === true}
                   {...(content.message ? { highlight: String(content.message) } : {})}
                   {...(content.fromFiles ? { onBack } : {})}
                 />

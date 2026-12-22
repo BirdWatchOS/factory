@@ -128,8 +128,8 @@ Markdown symbols are left out, and mentions and `#12` links still work. An "N ea
 button ends line 2 and shows the rest of the story. Events the board causes itself show without
 an avatar.
 The filter is **All**, **Messages** or **Tasks**, kept in the URL. On the same row, when tasks
-need attention or failed, toggles such as "2 needs attention" and "1 failed" show only the
-stories about those tasks; their tooltips say so. **Show older** loads 50 events
+are blocked, a toggle such as "2 needs attention" shows only the stories about those tasks; its
+tooltip says so. **Show older** loads 50 events
 at a time. Thread items show the thread title and open its channel with `?thread=<n>`. Task items (`channel: null`) have a task icon and open `/board/$board/tasks?task=<n>` (Proposed, P109). Link events say "linked a thread" or "unlinked a task"; `task.moved` says "moved the task out of #channel" (P106, P109). An empty feed offers **Create a channel**
 (**New task** on the Tasks filter) and, for owners on **All**, **Invite people**. A load error
 shows **Try again**. Not yet: subtree and actor filters, and rows that slide in.
