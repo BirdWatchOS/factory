@@ -123,8 +123,10 @@ import { type ThreadPages, useThreadPages } from "./use-thread-pages";
 /** How long a linked message (?message=) stays highlighted. */
 const FLASH_MS = 2600;
 
+// A row showing its hover toolbar marks its item (data-row-tools, message-row.tsx), so the item
+// paints past its box and the toolbar above the row is not clipped.
 const ROW_ITEM = cn(
-  "min-w-0 [contain-intrinsic-size:auto_3.5rem] has-[[data-engaged]]:[content-visibility:visible]",
+  "min-w-0 [contain-intrinsic-size:auto_3.5rem] data-[row-tools]:[content-visibility:visible]",
   PANEL_INSET_CLASS,
 );
 
@@ -913,32 +915,48 @@ function ThreadBody({
   // Pages far off screen stop showing once you settle. The reply at the top of the screen keeps
   // its place while the pages above it go: the layout effect runs after every commit and acts only
   // on the one that let them go.
+  // The reply's place is read in an animation frame, with the frame's own layout, rather than in
+  // the effect right after a commit, where it forced one. A new reply at the top cancels the
+  // frame, so at most one trim is asked for per frame.
   const keepAt = useRef<{ key: string; top: number } | null>(null);
   const firstOnScreen = visibility.visibleMessageIds[0];
   useEffect(() => {
     if (anchorArmed || !canTrim) return;
-    const port = viewport.current;
-    const node = firstOnScreen === undefined ? undefined : itemFor(content.current, firstOnScreen);
-    keepAt.current =
-      port && node && firstOnScreen !== undefined
-        ? {
-            key: firstOnScreen,
-            top: node.getBoundingClientRect().top - port.getBoundingClientRect().top,
-          }
-        : null;
-    trim();
+    const frame = requestAnimationFrame(() => {
+      const port = viewport.current;
+      const node =
+        firstOnScreen === undefined ? undefined : itemFor(content.current, firstOnScreen);
+      keepAt.current =
+        port && node && firstOnScreen !== undefined
+          ? {
+              key: firstOnScreen,
+              top: node.getBoundingClientRect().top - port.getBoundingClientRect().top,
+            }
+          : null;
+      trim();
+    });
+    return () => cancelAnimationFrame(frame);
   }, [anchorArmed, canTrim, trim, firstOnScreen]);
+  // All reads first, then the one write: the edges' sample is worked out from the values read,
+  // not read again after the scroll moved.
   useLayoutEffect(() => {
     const keep = keepAt.current;
     const port = viewport.current;
     if (keep === null || !port) return;
     keepAt.current = null;
     const node = itemFor(content.current, keep.key);
-    if (node) {
-      const shift = node.getBoundingClientRect().top - port.getBoundingClientRect().top - keep.top;
-      if (Math.abs(shift) >= 1) port.scrollTop += shift;
-    }
-    edges.current = rebaseEdges(edges.current, scrollSample(port));
+    const shift = node
+      ? node.getBoundingClientRect().top - port.getBoundingClientRect().top - keep.top
+      : 0;
+    const { scrollTop, scrollHeight, clientHeight } = port;
+    const maxScroll = Math.max(0, scrollHeight - clientHeight);
+    const top =
+      Math.abs(shift) >= 1 ? Math.min(maxScroll, Math.max(0, scrollTop + shift)) : scrollTop;
+    if (top !== scrollTop) port.scrollTop = top;
+    edges.current = rebaseEdges(edges.current, {
+      top,
+      bottom: Math.max(0, scrollHeight - top - clientHeight),
+    });
   });
 
   // "N unread replies above" is spoken once when it appears.
@@ -1089,7 +1107,11 @@ function ThreadBody({
             // Panels have no top fade (the header's border marks the scroll) and a 12px bottom fade.
             // The shared viewport's scroll-driven fade animations (theme.css) only feed the mask
             // this replaces, so they are off: they would restyle the viewport on every scroll frame.
+            // The context strip covers the list's top: focus scrolling (ArrowUp through the
+            // replies) stops under it, and a row's hover toolbar treats it as covered
+            // (toolbar-place.ts).
             style={{
+              scrollPaddingTop: stripShown ? CONTEXT_STRIP_PX : 0,
               scrollPaddingBottom: PANEL_END_PADDING_PX,
               scrollbarGutter: "stable",
               maskImage: scrollMask,

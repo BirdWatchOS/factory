@@ -1,7 +1,8 @@
 // One message in a timeline: avatar and name on the first row of a group, the time in the gutter
 // on later ones, then the text, labels, reactions and the thread summary. The
 // toolbar mounts while the row is hovered or focused; a row the list scrolls under a resting
-// pointer waits for the pointer to move (scroll-hover.ts). ArrowUp and ArrowDown move between rows;
+// pointer gets it once the scroll settles (scroll-hover.ts), and it floats where the room above
+// the row on screen allows (toolbar-place.ts). ArrowUp and ArrowDown move between rows;
 // E edits your message, T opens its thread. The editor (Tiptap) loads only when you edit.
 // After t3code@cba2f06 apps/web/src/components/chat/MessagesTimeline.tsx (row frame, hover
 // actions, grouped rows).
@@ -18,6 +19,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -42,8 +44,9 @@ import { MessageMenu } from "./message-menu";
 import { MessageToolbar } from "./message-toolbar";
 import { PENDING_BODY_CLASS, PendingGutter, PendingStatus } from "./pending-row";
 import { Reactions } from "./reactions";
-import { enteredByScroll } from "./scroll-hover";
+import { enteredByScroll, whenScrollSettles } from "./scroll-hover";
 import { useTimelineActions } from "./timeline-actions";
+import { measureToolbarPlace, type ToolbarPlace } from "./toolbar-place";
 
 /**
  * How long the toolbar stays after one of its popups closes. Long enough for the popup's closing
@@ -92,7 +95,10 @@ export interface MessageRowProps {
   hideBody?: boolean;
   /** Folds opening posts taller than 320px behind "Show more". */
   collapsible?: boolean;
-  /** The first row of its list: no row above for the hover toolbar to rise over. */
+  /**
+   * The first row of its list: no row above for the hover toolbar to rise over. Where it floats
+   * until the room above the row is measured.
+   */
   first?: boolean;
 }
 
@@ -133,6 +139,12 @@ export function MessageRow({
       setPopupOpen(false);
     }
   }
+  // Where the toolbar floats: measured a frame after it mounts, from the room above the row on
+  // screen, so the topmost reply on screen keeps it in sight (under the context strip, inside the
+  // list). Measured again each time it mounts.
+  const [measuredPlace, setMeasuredPlace] = useState<ToolbarPlace | null>(null);
+  if (!tools && measuredPlace !== null) setMeasuredPlace(null);
+  const place = measuredPlace ?? (first ? "top" : "above");
   const mentioned =
     message.mentions.includes(actions.me.actor) && message.author.actor !== actions.me.actor;
   const author = authorDisplay(message.author.actor, actions.names);
@@ -188,6 +200,49 @@ export function MessageRow({
     return () => window.cancelAnimationFrame(frame);
   }, [editing, actions.coarsePointer]);
   useEffect(() => {
+    if (!tools) return;
+    // A frame later: focus scrolling (ArrowUp to a row off screen) moves the row after the focus
+    // event that showed the toolbar.
+    const frame = window.requestAnimationFrame(() => {
+      const target = row.current;
+      const measured = target ? measureToolbarPlace(target) : null;
+      if (measured !== null) setMeasuredPlace(measured);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [tools]);
+  // Its list item paints past its own box while the toolbar shows (content-visibility clips it),
+  // so the "above" toolbar is not cut off. Set on the item here, before paint, instead of a
+  // :has() rule that every item of a long list would have to match.
+  useLayoutEffect(() => {
+    if (!tools) return;
+    const item = row.current?.closest<HTMLElement>('[data-slot="message-scroller-item"]');
+    if (!item) return;
+    item.dataset.rowTools = "";
+    return () => {
+      delete item.dataset.rowTools;
+    };
+  }, [tools]);
+  // A row the list scrolled under a resting pointer: its toolbar shows once the scroll settles,
+  // if the pointer is still on it.
+  const settleWait = useRef<(() => void) | null>(null);
+  const stopSettleWait = () => {
+    settleWait.current?.();
+    settleWait.current = null;
+  };
+  const waitForSettle = () => {
+    stopSettleWait();
+    settleWait.current = whenScrollSettles(() => {
+      settleWait.current = null;
+      if (!quiet.current && row.current?.matches(":hover")) setEngaged(true);
+    });
+  };
+  useEffect(
+    () => () => {
+      settleWait.current?.();
+    },
+    [],
+  );
+  useEffect(() => {
     if (!lingering) return;
     const timer = window.setTimeout(() => setLingering(false), POPUP_FOCUS_RETURN_MS);
     return () => window.clearTimeout(timer);
@@ -212,6 +267,7 @@ export function MessageRow({
   };
 
   const onPointerLeave = (event: PointerEvent<HTMLDivElement>) => {
+    stopSettleWait();
     // Keep the toolbar while focus is inside it, so a keyboard user does not lose their place.
     const focused = document.activeElement;
     const quietRow = quietFocus.current && focused === event.currentTarget;
@@ -276,13 +332,16 @@ export function MessageRow({
       onPointerEnter={(event) => {
         if (event.pointerType === "touch") return;
         quiet.current = false;
-        // The list scrolled this row under a resting pointer: hover only, until it moves.
-        if (!enteredByScroll(event)) setEngaged(true);
+        // The list scrolled this row under a resting pointer: hover only, until the pointer moves
+        // or the scroll settles.
+        if (enteredByScroll(event)) waitForSettle();
+        else setEngaged(true);
       }}
       onPointerLeave={onPointerLeave}
       onPointerMove={(event) => {
         if (event.pointerType === "touch" || engaged || quiet.current || editing) return;
-        if (!enteredByScroll(event)) setEngaged(true);
+        if (enteredByScroll(event)) waitForSettle();
+        else setEngaged(true);
       }}
       ref={row}
       role="article"
@@ -400,7 +459,7 @@ export function MessageRow({
           message={message}
           onMarkedUnread={onMarkedUnread}
           onPopupChange={onPopupChange}
-          place={first ? "top" : "above"}
+          place={place}
         />
       ) : null}
       {actions.coarsePointer && settled ? (

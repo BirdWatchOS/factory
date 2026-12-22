@@ -21,18 +21,10 @@ import { threadSearch } from "~/lib/navigation";
 
 import { MessageMenu, QUICK_REACTIONS } from "./message-menu";
 import { useTimelineActions } from "./timeline-actions";
+import type { ToolbarPlace } from "./toolbar-place";
 
-/**
- * Where the toolbar floats, at the row's top right, as in Slack:
- * - "above": over the row above, or the gap above the row, so it never covers the row's own name
- *   line or text (a follow-on reply has no name line: its text starts 2px under its top). Its
- *   lower 2px overlap the row, so the pointer moves onto it without leaving the row.
- * - "top": the first row of its list, with no row above to rise over: it sits on the list's top
- *   padding and the right end of the name line, where it is never cut off.
- */
-export type ToolbarPlace = "above" | "top";
-
-export const TOOLBAR_PLACE_CLASS: Record<ToolbarPlace, string> = {
+/** The class for each named place (toolbar-place.ts); a number is a pixel offset inside the row. */
+export const TOOLBAR_PLACE_CLASS: Record<Exclude<ToolbarPlace, number>, string> = {
   above: "bottom-[calc(100%-2px)]",
   top: "-top-3",
 };
@@ -76,9 +68,10 @@ export function MessageToolbar({
       aria-label="Message actions"
       className={cn(
         "dropdown-glass absolute end-2 z-10 flex items-center gap-0.5 rounded-lg p-0.5 shadow-sm pointer-coarse:hidden",
-        TOOLBAR_PLACE_CLASS[place],
+        typeof place === "number" ? null : TOOLBAR_PLACE_CLASS[place],
       )}
       role="toolbar"
+      style={typeof place === "number" ? { top: place } : undefined}
     >
       {canReact
         ? QUICK_REACTIONS.map((quick) => (

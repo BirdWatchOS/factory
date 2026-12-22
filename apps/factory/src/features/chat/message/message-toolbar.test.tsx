@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { MessageView } from "~/lib/board";
 
 import { MessageToolbar, TOOLBAR_PLACE_CLASS } from "./message-toolbar";
+import type { ToolbarPlace } from "./toolbar-place";
 
 vi.mock("./timeline-actions", () => ({
   useTimelineActions: () => ({
@@ -21,10 +22,18 @@ vi.mock("~/lib/router", () => ({ Link: () => null }));
 
 const message = { id: "22", re: "21" } as MessageView;
 
-function toolbarClass(place?: "above" | "top"): string[] {
-  const html = renderToStaticMarkup(
-    <MessageToolbar message={message} onPopupChange={() => {}} {...(place ? { place } : {})} />,
+function toolbarHtml(place?: ToolbarPlace): string {
+  return renderToStaticMarkup(
+    <MessageToolbar
+      message={message}
+      onPopupChange={() => {}}
+      {...(place === undefined ? {} : { place })}
+    />,
   );
+}
+
+function toolbarClass(place?: ToolbarPlace): string[] {
+  const html = toolbarHtml(place);
   return /role="toolbar"/.test(html)
     ? (/<div aria-label="Message actions" class="([^"]*)"/.exec(html)?.[1]?.split(" ") ?? [])
     : [];
@@ -43,5 +52,11 @@ describe("the hover toolbar's place", () => {
     const classes = toolbarClass("top");
     expect(classes).toContain(TOOLBAR_PLACE_CLASS.top);
     expect(classes.some((name) => name.startsWith("bottom-"))).toBe(false);
+  });
+
+  it("sits inside the row, under the covered band, for the topmost row on screen", () => {
+    const classes = toolbarClass(22);
+    expect(classes.some((name) => /^-?top-|^bottom-/.test(name))).toBe(false);
+    expect(toolbarHtml(22)).toContain('style="top:22px"');
   });
 });
