@@ -2,7 +2,9 @@
 // dialog; only changes to the same lines need Compare.
 import { describe, expect, it } from "vitest";
 
-import { mergeDescriptions, wordChanges } from "./merge";
+import { markdownBlocks } from "@birdwatch/factory-ui/src/components/markdown";
+
+import { blockRuns, mergeDescriptions, wordChanges } from "./merge";
 
 const BASE = ["# Plan", "", "- [ ] Write the doc", "- [ ] Ship it"].join("\n");
 
@@ -54,6 +56,38 @@ describe("wordChanges", () => {
       { text: "ship it ", kind: "same" },
       { text: "today", kind: "removed" },
       { text: "tomorrow", kind: "added" },
+    ]);
+  });
+});
+
+describe("blockRuns", () => {
+  const before = "# Plan heading\n\n- [ ] first item\n\n```ts\nconst a = 1;\n```\n\nClosing line";
+  const after =
+    "# Plan heading\n\n- [ ] first item\n\n```ts\nconst a = 1;\n// edited in code\n```\n\nNew paragraph\n\nClosing line";
+
+  it("marks the blocks a version added or changed, and keeps the rest as they are", () => {
+    const runs = blockRuns(after, before, markdownBlocks);
+    expect(runs.map((run) => run.text).join("")).toBe(after);
+    expect(runs).toEqual([
+      { text: "# Plan heading\n\n- [ ] first item\n\n", changed: false },
+      { text: "```ts\nconst a = 1;\n// edited in code\n```\n\nNew paragraph\n\n", changed: true },
+      { text: "Closing line", changed: false },
+    ]);
+  });
+
+  it("marks the blocks of the earlier version that this one removed or changed", () => {
+    const runs = blockRuns(before, after, markdownBlocks);
+    expect(runs.map((run) => run.text).join("")).toBe(before);
+    // The edited text is only in this version, so the earlier one never shows it.
+    expect(runs.some((run) => run.text.includes("edited in code"))).toBe(false);
+    expect(runs.filter((run) => run.changed).map((run) => run.text)).toEqual([
+      "```ts\nconst a = 1;\n```\n\n",
+    ]);
+  });
+
+  it("marks nothing when only blank lines at the end differ", () => {
+    expect(blockRuns("a\n\nb", "a\n\nb\n", markdownBlocks)).toEqual([
+      { text: "a\n\nb", changed: false },
     ]);
   });
 });

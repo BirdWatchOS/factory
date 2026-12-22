@@ -58,9 +58,11 @@ made inside code or links. The app calls it through `MessageText`
 (`apps/factory/src/components/message-text.tsx`). It also exports `RichMarkdown` (the Streamdown
 path), `PlainMarkdown` and `isPlainText` (the fast path for text with no Markdown); see
 [libraries.md](./libraries.md#streamdown-markdown). `markdown-code.ts` is the code highlighter
-that loads `@streamdown/code` on its first use, and waits offline. `code-block-frame.tsx` draws
-Streamdown's code block frame (the language row, Download and Copy, line numbers in the code's
-font) for the task description editor's code blocks, so they match the read-only view.
+that loads Shiki on its first use, waits offline, and highlights at once once a language has
+loaded. `code-block-frame.tsx` draws Streamdown's code block frame (the language row, Download and
+Copy, line numbers in the code's font) for the task description editor's code blocks, so they
+match the read-only view, and `MarkdownCodeBlock`, the code block of Markdown text, which paints in
+its colours on its first frame when the highlighter has them.
 `scroll-region.ts` makes a code block that scrolls sideways reachable by keyboard: while its lines
 are wider than the block, the element that scrolls gets `tabindex="0"`, the region role and a name
 such as "Code, ts", and it loses them once the lines fit. `RichMarkdown` marks Streamdown's code

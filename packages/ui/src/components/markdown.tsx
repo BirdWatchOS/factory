@@ -13,12 +13,19 @@
 // Ours: written for Factory, not copied. The root class is the chat-markdown style (D73).
 import { createContext, type ComponentProps, Fragment, type ReactNode, use, useId } from "react";
 import { harden } from "rehype-harden";
-import { defaultRehypePlugins, Streamdown, TableCopyDropdown, type Components } from "streamdown";
+import {
+  defaultRehypePlugins,
+  parseMarkdownIntoBlocks,
+  Streamdown,
+  TableCopyDropdown,
+  type Components,
+} from "streamdown";
 import type { Pluggable, PluggableList } from "unified";
 
 import { cn } from "../lib/utils";
 import { CheckboxMark } from "../vendor/t3code/components/ui/checkbox";
-import { lazyCodeHighlighter } from "./markdown-code";
+import { MarkdownCodeBlock } from "./code-block-frame";
+import { CODE_LANGUAGES, lazyCodeHighlighter } from "./markdown-code";
 import { useCodeScrollRegions } from "./scroll-region";
 
 function required(name: string): Pluggable {
@@ -154,16 +161,84 @@ function nameChecklistBoxes(parent: HastParent): void {
   }
 }
 
+/** Whether an element has a class (hast keeps classes as a list, or a string from raw HTML). */
+function hasClass(node: HastElement, name: string): boolean {
+  const classes: unknown = node.properties.className;
+  if (Array.isArray(classes)) return classes.includes(name);
+  return typeof classes === "string" && classes.split(/\s+/).includes(name);
+}
+
+/** The list's class, without "contains-task-list" for a run of plain items. */
+function listProperties(list: HastElement, tasks: boolean): Record<string, string> {
+  if (tasks) return list.properties;
+  const classes: unknown = list.properties.className;
+  const kept = (
+    Array.isArray(classes) ? classes : typeof classes === "string" ? classes.split(/\s+/) : []
+  )
+    .map(String)
+    .filter((name) => name !== "contains-task-list");
+  const { className: _className, ...rest } = list.properties;
+  return (kept.length > 0 ? { ...rest, className: kept } : rest) as Record<string, string>;
+}
+
+/**
+ * Splits a bulleted list where its items change between plain items and checklist items, so each
+ * run is a list of its own, as the description editor holds them: a bullet list then a checklist
+ * with only a blank line between them ("- a", "", "- [ ] b") is one list to Markdown, and two in
+ * the editor, which the editor writes back with a new bullet ("* [ ] b").
+ */
+function splitMixedLists(parent: HastParent): void {
+  let changed = false;
+  const next: HastNode[] = [];
+  for (const child of parent.children) {
+    if (!isElement(child)) {
+      next.push(child);
+      continue;
+    }
+    splitMixedLists(child);
+    const items = child.tagName === "ul" ? child.children.filter(isElement) : [];
+    const kinds = new Set(items.map((item) => hasClass(item, "task-list-item")));
+    if (kinds.size < 2) {
+      next.push(child);
+      continue;
+    }
+    changed = true;
+    // Each run holds its items and the whitespace after each; whitespace before the first item
+    // is dropped.
+    const runs: { tasks: boolean; children: HastNode[] }[] = [];
+    for (const node of child.children) {
+      const last = runs.at(-1);
+      if (isElement(node)) {
+        const tasks = hasClass(node, "task-list-item");
+        if (last?.tasks === tasks) last.children.push(node);
+        else runs.push({ tasks, children: [{ type: "text", value: "\n" }, node] });
+      } else last?.children.push(node);
+    }
+    runs.forEach((list, index) => {
+      if (index > 0) next.push({ type: "text", value: "\n" });
+      next.push({
+        type: "element",
+        tagName: "ul",
+        properties: listProperties(child, list.tasks),
+        children: list.children,
+      });
+    });
+  }
+  if (changed) parent.children = next;
+}
+
 /**
  * Runs after the sanitizer and harden, so the two elements it adds are ours alone: message text
- * cannot produce them. Also drops the newline after a hard break (see replaceReferences), and
- * names checklist boxes (nameChecklistBoxes).
+ * cannot produce them. Also drops the newline after a hard break (see replaceReferences), names
+ * checklist boxes (nameChecklistBoxes) and splits lists where items turn into checklist items
+ * (splitMixedLists).
  */
 function rehypeBoardReferences() {
   return (tree: unknown) => {
     replaceReferences(tree as HastParent);
     alignNumericTables(tree as HastParent);
     nameChecklistBoxes(tree as HastParent);
+    splitMixedLists(tree as HastParent);
   };
 }
 
@@ -259,8 +334,13 @@ function rehypeFor(origin: string, withRaw: boolean): PluggableList {
   return list;
 }
 
-// Passed only to text with a fenced code block, so other messages never ask for Shiki.
-const CODE_PLUGINS = { code: lazyCodeHighlighter };
+// Passed only to text with a fenced code block, so other messages never ask for Shiki. A block in
+// a language the highlighter knows is drawn by MarkdownCodeBlock, in its colours from its first
+// frame once the highlighter has them (code-block-frame.tsx).
+const CODE_PLUGINS = {
+  code: lazyCodeHighlighter,
+  renderers: [{ language: [...CODE_LANGUAGES], component: MarkdownCodeBlock }],
+};
 const CODE_FENCE = /```|~~~/;
 // Text that can hold a code block: a fence, an indented line or a <pre>.
 const CODE_BLOCK = /```|~~~|<pre|^(?: {4}|\t)/im;
@@ -484,6 +564,15 @@ export interface MarkdownProps {
   /** Renders an inline image of one of inlineFiles. */
   renderFileImage?: (id: string, alt: string) => ReactNode;
   className?: string;
+}
+
+/**
+ * Markdown text cut into its top-level blocks (a heading, a paragraph, a list, a code block ...),
+ * as Streamdown cuts it to draw it: joined, the blocks are the text. Text with link or footnote
+ * definitions stays one block, as their references reach across blocks.
+ */
+export function markdownBlocks(text: string): string[] {
+  return parseMarkdownIntoBlocks(text);
 }
 
 /** A message's Markdown. Text with no Markdown or HTML syntax takes the fast path (PlainMarkdown). */

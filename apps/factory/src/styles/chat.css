@@ -314,6 +314,37 @@
   padding: 0;
 }
 
+/* A wide block in a message, a task description or its history scrolls sideways in its body, and
+   the line numbers stay put, as in a file's card below: the pre is as wide as its widest line (so
+   each line, and the number in it, spans the scrolled width) and scrolls no more itself, and each
+   number sticks to the body's start edge over the block's colour, reaching back over the body's
+   start padding so no code shows beside it (a sticky box keeps clear of its scroller's padding,
+   so its inset reaches back by the padding too). The width and gap stay as Streamdown's (1.5rem
+   and 1rem after it). A file's card has its own rules below. */
+/* The body's scroll bar is the pre's, as the editor's code block keeps it (the same height). */
+.chat-markdown:not(.file-text-body *) [data-streamdown="code-block-body"] {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--contrast-border) 78%, transparent) transparent;
+}
+
+.chat-markdown:not(.file-text-body *) [data-streamdown="code-block-body"] pre {
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+  overflow: visible;
+}
+
+.chat-markdown:not(.file-text-body *) [data-streamdown="code-block-body"] code > span::before {
+  position: sticky;
+  inset-inline-start: -0.9rem;
+  z-index: 1;
+  box-sizing: content-box;
+  width: 1.5rem;
+  margin-inline: -0.9rem 0;
+  padding-inline: 0.9rem 1rem;
+  background: var(--muted);
+}
+
 /* A text file's first lines in its card (features/files/text-preview.tsx): the code block
    without its own header, border or padding, at a fixed 20px line, so the body's reserved height
    holds exactly its lines. Logs and plain text wrap long lines; for code, the card's body scrolls

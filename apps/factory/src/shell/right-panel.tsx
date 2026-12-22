@@ -4,7 +4,8 @@
 // the panel keeps its content when it does. Closing keeps the last content on screen until the
 // panel has slid away, and puts focus back where it was.
 // The thread view (with the editor and the Markdown renderer), the channel details and the Files
-// list load only when first shown, so pages without a panel never download them.
+// list load only when first shown, so pages without a panel never download them. A task's panel
+// also starts loading the code highlighter while the task loads.
 // After t3code@cba2f06 apps/web/src/components/preview/PreviewPanelShell.tsx (inline panel:
 // width transition, content pinned to the right edge), apps/web/src/components/RightPanelSheet.tsx
 // (the sheet) and apps/web/src/components/threadSidebarWidth.ts (the 640px main column).
@@ -179,6 +180,16 @@ function PanelBody({
         : "files";
   // Try again bumps this, which resets the error boundary.
   const [attempt, setAttempt] = useState(0);
+  // A task's description often holds code: its highlighter loads while the task does, so the
+  // code can paint in its colours as soon as it shows.
+  const task = content.kind === "thread" && content.task === true;
+  useEffect(() => {
+    if (!task) return;
+    void import("@birdwatch/factory-ui/src/components/markdown-code").then(
+      (module) => module.warmCodeHighlighter(),
+      () => {},
+    );
+  }, [task]);
   // Thread headers own their auto height and scroll border; other panels keep the top bar height.
   return (
     <div className="contents" key={key}>

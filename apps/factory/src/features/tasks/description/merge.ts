@@ -2,8 +2,8 @@
 // meanwhile, the editor merges, by lines, the text its draft started from, their text and the
 // draft. Changes that do not overlap (Maya ticked a box while Toan typed a paragraph) merge with
 // no dialog; only changes to the same lines need the Compare view. Words added and removed show
-// in Compare and in History.
-import { diffWords } from "diff";
+// in Compare; History marks the blocks a version added and the ones it removed.
+import { diffArrays, diffWords } from "diff";
 import { diff3Merge } from "node-diff3";
 
 export type MergeResult = { ok: true; text: string } | { ok: false };
@@ -68,4 +68,39 @@ export function wordChanges(before: string, after: string): WordChange[] {
     text: part.value,
     kind: part.added ? "added" : part.removed ? "removed" : "same",
   }));
+}
+
+/** A run of a text's blocks: changed when the other text does not have them. */
+export interface BlockRun {
+  text: string;
+  changed: boolean;
+}
+
+/**
+ * `text` cut into blocks by `split` (Markdown's top-level blocks), in runs of the blocks `other`
+ * also has and the ones it does not (blocks compare without their trailing blank lines). Joined,
+ * the runs are `text`. History draws "This version" with the blocks it added marked (other: the
+ * version before) and "Before" with the blocks this version removed or changed marked.
+ */
+export function blockRuns(
+  text: string,
+  other: string,
+  split: (text: string) => string[],
+): BlockRun[] {
+  const mine = split(text);
+  const parts = diffArrays(split(other), mine, {
+    comparator: (left, right) => left.trimEnd() === right.trimEnd(),
+  });
+  const runs: BlockRun[] = [];
+  let at = 0;
+  for (const part of parts) {
+    if (part.removed) continue;
+    const blocks = mine.slice(at, at + part.count);
+    at += part.count;
+    const changed = Boolean(part.added);
+    const last = runs.at(-1);
+    if (last && last.changed === changed) last.text += blocks.join("");
+    else runs.push({ text: blocks.join(""), changed });
+  }
+  return runs;
 }
