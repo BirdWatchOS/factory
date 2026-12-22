@@ -50,8 +50,8 @@ describe("where the hover toolbar floats", () => {
     expect(chooseToolbarPlace(sliver)).toBe(36);
   });
 
-  it("rises above the first row of a list, which leaves room above itself for it", () => {
-    // The list's 12px top padding and the first row's room: 32px from the sm breakpoint for a
+  it("rises above a thread's opening post, which leaves room above itself for it", () => {
+    // The list's 12px top padding and the opening post's room: 32px from the sm breakpoint for a
     // 30px toolbar, 36px on phones for a 34px one.
     expect(chooseToolbarPlace({ ...room, rowTop: 132, edge: 100 })).toBe("above");
     expect(chooseToolbarPlace({ ...room, toolbarHeight: 34, rowTop: 136, edge: 100 })).toBe(

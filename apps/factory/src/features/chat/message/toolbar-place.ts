@@ -27,10 +27,11 @@ const GAP_PX = 2;
  */
 export const MAX_DROP_PX = 64;
 /**
- * The room the first row of a list leaves above itself, on top of the list's 12px top padding (thread-view.tsx), so
- * its hover toolbar rises above it there as on any other row and never covers its name line, time
- * or text: the toolbar is 34px tall on phones and 30px from the sm breakpoint, 2px of it over the
- * row, and 4px stay clear under the list's top edge.
+ * The room the row that starts a list (a thread's opening post) leaves above itself, on top of
+ * the list's 12px top padding (thread-view.tsx), so its hover toolbar rises above it there as on
+ * any other row and never covers its name line, time or text: the toolbar is 34px tall on phones
+ * and 30px from the sm breakpoint, 2px of it over the row, and 4px stay clear under the list's
+ * top edge.
  */
 export const FIRST_ROW_ROOM_CLASS = "mt-6 sm:mt-5";
 

@@ -164,7 +164,7 @@ describe("hovering a row", () => {
     expect(html).not.toContain("data-engaged");
   });
 
-  it("leaves room above the first row of a list for its toolbar", () => {
+  it("leaves room above the row that starts its list for its toolbar", () => {
     const first = renderToStaticMarkup(<MessageRow first message={message("user:jonas")} />);
     const later = renderToStaticMarkup(<MessageRow message={message("user:jonas")} />);
     expect(first).toContain(FIRST_ROW_ROOM_CLASS);

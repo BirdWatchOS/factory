@@ -106,8 +106,10 @@ export interface MessageRowProps {
   /** Folds opening posts taller than 320px behind "Show more". */
   collapsible?: boolean;
   /**
-   * The first row of its list: no row above for the hover toolbar to rise over. The row leaves
-   * room above itself for the toolbar, as Slack does (FIRST_ROW_ROOM_CLASS).
+   * The row that starts its list (a thread's opening post): no row above for the hover toolbar to
+   * rise over. The row leaves room above itself for the toolbar, as Slack does
+   * (FIRST_ROW_ROOM_CLASS). Not a first loaded reply with older pages above: the context strip
+   * covers that room there.
    */
   first?: boolean;
 }

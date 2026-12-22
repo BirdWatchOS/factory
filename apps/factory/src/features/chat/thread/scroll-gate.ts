@@ -3,8 +3,13 @@
 // The message scroller (@shadcn/react's message-scroller, through packages/ui) handles each scroll
 // of its viewport by measuring the list: the box of every item, to find where the content ends
 // (for its "can scroll to the start / end" state), then the box of each item from the top until
-// one shows (for its own restore when items are added above). With 600 replies loaded that is
-// some 1,200 box reads per scroll event, 5-20 ms in Chrome, in every frame of a scroll.
+// one shows (for its own restore when items are added above). With 600 replies loaded, in the
+// middle of the list, that is some 950 box reads per scroll event, in every frame of a scroll.
+// Measured on a static page with @shadcn/react 0.3.1's own scroller and 600 plain 100px items in
+// headless Chrome (2026-12-22): 5-8 ms per scroll event at the median and 10-16 ms at the 90th
+// percentile without the gate; with it, no box reads and 0.1 ms, and one catch-up of about 1,000
+// reads after the scrolling stops. The scroller's other per-frame work, its animation frame
+// callback that reads the list's box for the items on screen, is not changed by the gate.
 //
 // What it learns there changes only near the list's ends: its start and end state flip within its
 // scroll edge threshold of them, and the restore it measures for is off in the thread
@@ -16,8 +21,10 @@
 //   last one let through;
 // - the scroller's spacer shows (after a jump to a reply near the end), which those three values
 //   do not account for;
-// - a popup is open: Floating UI repositions an open tooltip or menu on its anchor's scrolling
-//   ancestors' scroll events, so none is held back while a portal sits after the app.
+// - a popup is open: Floating UI repositions an open tooltip, menu or anchored toast on its
+//   anchor's scrolling ancestors' scroll events. So none is held back while a popup's portal is
+//   in the body (popupOpen, below), or while an anchored toast (the "Copied" of a code block's
+//   Copy) shows: the toast portals are always mounted, before the app, so they count only then.
 // Every other scroll event stops at the viewport (a capture listener on it runs before the
 // viewport's other listeners). SETTLE_MS after the last one held back, one scroll event goes
 // through, so the scroller ends up as if it had seen them all. `onScroll` hears every scroll.
@@ -27,9 +34,13 @@ export const EDGE_MARGIN_PX = 64;
 /** How long after the last scroll event held back the scroller hears one. */
 export const SETTLE_MS = 120;
 
-/** Something that may hold the viewport: the body's last element. */
-interface Holder {
+/** A child element of the body: the app, a popup's portal, a script. */
+interface BodyChild {
+  readonly tagName: string;
   contains(other: unknown): boolean;
+  getAttribute(name: string): string | null;
+  hasAttribute(name: string): boolean;
+  querySelector(selectors: string): unknown;
 }
 
 /** The parts of the list's viewport the gate reads: three numbers, its document, its spacer. */
@@ -37,9 +48,16 @@ export interface GatedViewport extends EventTarget {
   readonly scrollTop: number;
   readonly scrollHeight: number;
   readonly clientHeight: number;
-  readonly ownerDocument: { readonly body: { readonly lastElementChild: Holder | null } | null };
+  readonly ownerDocument: { readonly body: { readonly children: ArrayLike<BodyChild> } | null };
   querySelector(selectors: string): { readonly hidden: boolean } | null;
 }
+
+/** What Base UI puts on each portal it adds to the body. */
+export const PORTAL_ATTRIBUTE = "data-base-ui-portal";
+/** The positioner the anchored toasts' portal holds for each anchored toast showing. */
+export const TOAST_POSITIONER = '[data-slot="toast-positioner"]';
+/** Elements in the body that are never a popup. */
+const NO_POPUP = new Set(["SCRIPT", "TEMPLATE", "STYLE", "LINK", "NEXT-ROUTE-ANNOUNCER"]);
 
 export interface ScrollGateOptions {
   /** The scroller's scrollEdgeThreshold. */
@@ -64,10 +82,36 @@ function edgeState(port: GatedViewport, threshold: number): EdgeState & { near: 
   return { start: top > threshold, end: below > threshold, near };
 }
 
-/** A popup's portal sits after the app in the body: the list's scroll must reach its positioner. */
+/**
+ * Whether a popup may be anchored in the list, so the list's scroll must reach its positioner:
+ * - a Base UI portal in the body: a tooltip's, menu's or popover's mounts only while it shows.
+ *   The two toast portals are always mounted: the corner toasts' never counts, the anchored
+ *   toasts' only while it holds a positioner;
+ * - any other element after the app, scripts and Next.js's route announcer aside (a portal of
+ *   another library).
+ * The body has a handful of children, so this costs next to nothing per scroll event.
+ */
 function popupOpen(port: GatedViewport): boolean {
-  const last = port.ownerDocument.body?.lastElementChild ?? null;
-  return last !== null && !last.contains(port);
+  const children = port.ownerDocument.body?.children;
+  if (!children) return false;
+  let afterApp = false;
+  for (let index = 0; index < children.length; index++) {
+    const child = children[index];
+    if (!child) continue;
+    if (child.contains(port)) {
+      afterApp = true;
+      continue;
+    }
+    if (child.hasAttribute(PORTAL_ATTRIBUTE)) {
+      const slot = child.getAttribute("data-slot");
+      if (slot === "toast-portal") continue;
+      if (slot !== "toast-portal-anchored") return true;
+      if (child.querySelector(TOAST_POSITIONER) !== null) return true;
+      continue;
+    }
+    if (afterApp && !NO_POPUP.has(child.tagName)) return true;
+  }
+  return false;
 }
 
 /**

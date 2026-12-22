@@ -27,9 +27,10 @@ defines the theme. In `apps/factory/src/styles/` three files do that:
   `src/lib/theme-script.ts` inline so the browser applies the theme before the first paint.
   `theme.css` also defines `light`, `any-hover` (hover-only actions on devices that also have
   a mouse), `pointer-hover` (hovered by any pointer but a finger, `not (pointer: coarse)`: a
-  message row's hover color and what shows on its hover, so the color shows as soon as the
-  pointer is on the row, also in a browser that reports no hover at all, where `hover:` never
-  matches) and `wco` (a desktop window variant, kept so copied classes stay valid).
+  message row's hover color and what shows on its hover. It differs from `hover:` only in a
+  browser that reports no hover ability at all, such as a headless test browser, where `hover:`
+  never matches: there the row shows its color but the toolbar's buttons and links do not. A
+  desktop browser with a mouse shows both) and `wco` (a desktop window variant, kept so copied classes stay valid).
 - **Scan the package and the libraries** with `@source`: `packages/ui/src`, and Streamdown's
   and `@streamdown/code`'s `dist/` files (see [libraries.md](./libraries.md#streamdown-markdown)).
   The scan covers all of `packages/ui/src`. To exclude a file, add an `@source not` line.

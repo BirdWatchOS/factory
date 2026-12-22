@@ -21,8 +21,20 @@ export function noteListScroll(now: number = performance.now()): void {
   scrolledAt = now;
 }
 
+/**
+ * Notes a wheel or scroll event of the page. One the page sent itself is no scroll: the thread's
+ * catch-up scroll event (thread/scroll-gate.ts), sent after the list stopped, would otherwise
+ * move the wait for the toolbar and tooltips on by the gate's settle time.
+ */
+export function noteScrollEvent(
+  event: Pick<Event, "isTrusted">,
+  now: number = performance.now(),
+): void {
+  if (event.isTrusted) noteListScroll(now);
+}
+
 if (typeof window !== "undefined") {
-  const note = () => noteListScroll();
+  const note = (event: Event) => noteScrollEvent(event);
   // Capture, so a list's own scroll event (which does not bubble) counts too. Passive: never
   // delays the scroll.
   window.addEventListener("wheel", note, { capture: true, passive: true });

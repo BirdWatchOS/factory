@@ -198,13 +198,14 @@ The owned Message Scroller styles `@shadcn/react/message-scroller`. The package 
 uses an exact pin.
 
 On each scroll event the scroller reads the box of every item, then of each item from the top
-until one shows: some 1,200 reads, 5-20 ms, per event with 600 replies loaded. What it learns
-there changes only near the list's ends. So the thread's list passes it a scroll event only near
-an end, when its start or end state changes, while its spacer shows or while a popup is open, and
-one more 120 ms after the last one it held back (`features/chat/thread/scroll-gate.ts`, with a
-test that counts the reads). Its list of the items on screen comes from an IntersectionObserver
-and drives only a small part of the thread (`ScreenWatch` in `thread-view.tsx`): the read mark,
-the pages kept live, letting far pages go and the "Scroll to end" pill's count.
+until one shows: some 950 reads per event in the middle of 600 replies. What it learns there
+changes only near the list's ends. So the thread's list passes it a scroll event only near an end,
+when its start or end state changes, while its spacer shows or while a popup or an anchored toast
+is open, and one more 120 ms after the last one it held back
+(`features/chat/thread/scroll-gate.ts`). On a static page with the real scroller and 600 plain
+items in headless Chrome (measured 2026-12-22), a scroll event took 5-8 ms at the median without the
+gate and 0.1 ms with it. The scroller's animation frame callback, which reads the list's box to
+work out the items on screen, runs as before.
 
 ## Legend List or Message Scroller
 

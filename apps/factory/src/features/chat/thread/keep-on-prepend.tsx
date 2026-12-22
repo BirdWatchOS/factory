@@ -60,11 +60,8 @@ export function replyToHold(
 
 export interface KeepOnPrependProps {
   head: ListHead;
-  /**
-   * The keys of the items on screen, from the scroller, as last reported: a ref, so a scroll step
-   * renders nothing here.
-   */
-  visible: RefObject<readonly string[]>;
+  /** The keys of the items on screen, from the scroller. */
+  visible: readonly string[];
   viewport: RefObject<HTMLElement | null>;
   /** Finds a reply's own row, inside its item. */
   rowFor: (key: string) => HTMLElement | null;
@@ -84,7 +81,7 @@ export class KeepOnPrepend extends Component<KeepOnPrependProps> {
     // still be empty (a cached older page that lands right after the panel opens) or hold no
     // reply. The replies on screen are then measured here, as the scroller's own restore did.
     const key =
-      replyToHold(previous.head, next, this.props.visible.current) ??
+      replyToHold(previous.head, next, previous.visible) ??
       replyToHold(previous.head, next, this.repliesOnScreen(port, previous.head.keys));
     const node = key === null ? null : this.props.rowFor(key);
     return key !== null && node ? { key, top: topIn(port, node) } : null;
