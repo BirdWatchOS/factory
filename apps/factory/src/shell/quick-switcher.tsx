@@ -603,7 +603,12 @@ export function SendActionRow({
           </span>
         ) : null}
       </span>
-      {keys ? <CommandShortcut>{shortcutText(keys, mac)}</CommandShortcut> : null}
+      {keys ? (
+        // A phone has no use for the key hint, and it would leave the reason no room.
+        <span className="ms-auto max-sm:hidden">
+          <CommandShortcut>{shortcutText(keys, mac)}</CommandShortcut>
+        </span>
+      ) : null}
     </>
   );
 }
