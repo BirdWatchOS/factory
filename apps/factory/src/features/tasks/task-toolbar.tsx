@@ -267,9 +267,10 @@ export function TaskToolbar({
   // The find box shows what you type, kept outside React for the board (find-box.ts), so a
   // late render with an older q, or the page mounting again, never takes letters away. It takes
   // a new text only from a change from outside: Back, a link, a q it never wrote.
-  const text = useFindText(board, fillPath("/board/$board/tasks", { board }), search.q).text;
+  const findPath = fillPath("/board/$board/tasks", { board });
+  const text = useFindText(board, findPath, search.q).text;
   // Written to the URL a moment after the last key, also when the page mounted again meanwhile.
-  const setText = (value: string) => typeFind(board, value, (q) => onChange({ q }));
+  const setText = (value: string) => typeFind(board, findPath, value, (q) => onChange({ q }));
   // Each q a render shows: one the box never wrote came from outside, and the box takes it. A
   // navigation that was on its way when the box wrote can land with an older q: the box writes
   // its text again.

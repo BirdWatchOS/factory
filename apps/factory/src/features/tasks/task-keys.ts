@@ -360,17 +360,30 @@ function sendKey({ key, code }: HeldKey): void {
 /** The row links of the task lists and the Inbox, in page order. */
 const ROW_LINKS = "a[data-task-row], a[data-inbox-row]";
 
-function rowLinks(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>(ROW_LINKS)];
+/**
+ * Whether `element` shows: Next.js keeps pages left earlier in the page, hidden (React's
+ * <Activity>, display: none), and their rows and lists must never take focus.
+ */
+function shows(element: Element): boolean {
+  return typeof element.checkVisibility !== "function" || element.checkVisibility();
 }
 
-/** The link of the row registered under `target` ("row:main:12"), if it is on the page. */
+function rowLinks(): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>(ROW_LINKS)].filter(shows);
+}
+
+/**
+ * The row registered under `target` ("row:main:12") that shows, if any. The Tasks list and the
+ * Inbox register a task's row under the same key, and the page left earlier stays, hidden.
+ */
+function shownRow(target: string): Element | null {
+  const rows = document.querySelectorAll(`[data-task-target="${CSS.escape(target)}"]`);
+  return [...rows].find(shows) ?? null;
+}
+
+/** The link of the row registered under `target` ("row:main:12"), if it shows on the page. */
 export function rowLink(target: string): HTMLElement | null {
-  return (
-    document
-      .querySelector(`[data-task-target="${CSS.escape(target)}"]`)
-      ?.querySelector<HTMLElement>(ROW_LINKS) ?? null
-  );
+  return shownRow(target)?.querySelector<HTMLElement>(ROW_LINKS) ?? null;
 }
 
 /**
@@ -439,6 +452,23 @@ export function rowFocusStep(seen: RowFocusSeen): RowFocusStep {
  */
 const ROW_FOCUS_FALLBACK = "data-row-focus-fallback";
 
+/** The fallback on the page that shows, or null. */
+function rowFocusFallback(): HTMLElement | null {
+  return [...document.querySelectorAll<HTMLElement>(`[${ROW_FOCUS_FALLBACK}]`)].find(shows) ?? null;
+}
+
+/**
+ * Focuses the fallback. It takes focus only while it has it: a click on the list's blank space
+ * leaves focus where it was, as before.
+ */
+function focusFallback(element: HTMLElement): void {
+  if (!element.hasAttribute("tabindex")) {
+    element.tabIndex = -1;
+    element.addEventListener("blur", () => element.removeAttribute("tabindex"), { once: true });
+  }
+  element.focus({ preventScroll: true });
+}
+
 const SETTLE_MS = 40;
 /**
  * How long a pick keeps watching for its row: the menu's exit, the lists' update, and a group
@@ -495,7 +525,7 @@ export function keepRowFocus(target: string): void {
     if (watch.signal.aborted) return;
     tries += 1;
     const active = document.activeElement;
-    const row = document.querySelector(`[data-task-target="${CSS.escape(target)}"]`);
+    const row = shownRow(target);
     const step = rowFocusStep({
       closing: active?.closest('[data-slot="combobox-popup"]') != null,
       lost: !active || active === document.body,
@@ -504,14 +534,15 @@ export function keepRowFocus(target: string): void {
       own: rowLink(target),
       links: rowLinks(),
       index,
-      fallback: document.querySelector<HTMLElement>(`[${ROW_FOCUS_FALLBACK}]`),
+      fallback: rowFocusFallback(),
     });
     if (step.done) {
       stop();
       return;
     }
     if (step.focus && step.focus !== active) {
-      step.focus.focus({ preventScroll: true });
+      if (step.focus.hasAttribute(ROW_FOCUS_FALLBACK)) focusFallback(step.focus);
+      else step.focus.focus({ preventScroll: true });
       step.focus.scrollIntoView({ block: "nearest" });
     }
     standIn = step.standIn ? (step.focus ?? standIn) : null;

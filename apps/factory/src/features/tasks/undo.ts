@@ -20,7 +20,8 @@
 // Pressing Undo closes the change notice at once, and a notice says the Undo is on its way
 // ("Undoing #12…") in its place, so there is never a moment with no notice. Its result replaces
 // it once the Undo answered (it waits for the change to be saved, then sends), but never before
-// it has shown for UNDO_NOTICE_MIN_MS: a notice that flashes by is not read.
+// it has shown for UNDO_NOTICE_MIN_MS: a notice that flashes by is not read. When the change was
+// not saved, the notice closes as soon as that is known: the save's error notice says why.
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { useHotkeys } from "react-hotkeys-hook";
 
@@ -190,13 +191,18 @@ export function createUndo<Saved>(
       const end = show?.();
       const notice = pending === undefined ? NO_PENDING_NOTICE : showPendingNotice(pending);
       const save = await settled;
-      let outcome: UndoOutcome = { notice: null, keep: true };
-      if (save.ok) {
-        try {
-          outcome = await undo(save.value);
-        } catch (error) {
-          outcome = { notice: undoFailedNotice(error), keep: false };
-        }
+      if (!save.ok) {
+        // Nothing was saved, so nothing is undone: "Undoing…" goes at once, and the save's own
+        // error notice says what happened.
+        notice.close();
+        end?.(true);
+        return;
+      }
+      let outcome: UndoOutcome;
+      try {
+        outcome = await undo(save.value);
+      } catch (error) {
+        outcome = { notice: undoFailedNotice(error), keep: false };
       }
       // The page shows the outcome at once; the notice waits until "Undoing…" could be read.
       end?.(outcome.keep);

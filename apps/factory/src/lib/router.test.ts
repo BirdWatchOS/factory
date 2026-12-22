@@ -3,9 +3,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  Link,
   navigationLanded,
   navigationStep,
   onNavigation,
+  PENDING_STALE_MS,
   replaceSearch,
   useNavigate,
 } from "./router";
@@ -20,6 +22,15 @@ vi.mock("next/navigation", () => ({
   useParams: () => ({}),
   usePathname: () => "/",
   useSearchParams: () => new URLSearchParams(),
+}));
+
+/** What the last Link rendered handed to Next.js's Link. */
+const linkProps = vi.hoisted(() => ({ last: null as { onNavigate?: () => void } | null }));
+vi.mock("next/link", () => ({
+  default: (props: { onNavigate?: () => void }) => {
+    linkProps.last = props;
+    return null;
+  },
 }));
 
 describe("navigationStep", () => {
@@ -102,8 +113,20 @@ function captureNavigate() {
   return navigate!;
 }
 
+/** A click on a Link to `to`, as Next.js's Link calls onNavigate. */
+function clickLink(to: string) {
+  renderToStaticMarkup(createElement(Link, { to }));
+  linkProps.last?.onNavigate?.();
+}
+
 describe("replaceSearch", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    // Nothing stays pending for the next test.
+    navigationLanded("/after");
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    routerCalls.length = 0;
+  });
 
   it("changes the entry's search with replaceState, keeping the path and hash", () => {
     const win = stubWindow("/board/main/tasks?view=all#top");
@@ -126,8 +149,62 @@ describe("replaceSearch", () => {
     expect(win.replaced).toEqual([]);
     // The filter lands.
     win.go("/t?q=bug&blocked=1");
-    navigationLanded();
+    navigationLanded("/t?q=bug&blocked=1");
     expect(win.replaced).toEqual(["/t?q=bugsy&blocked=1"]);
+  });
+
+  it("keeps waiting when Next.js shows an earlier search write after a newer navigation started", () => {
+    const win = stubWindow("/t");
+    const navigate = captureNavigate();
+    replaceSearch((prev) => ({ ...prev, q: "bug" }));
+    void navigate({ search: (prev) => ({ ...prev, blocked: 1 }) });
+    // Next.js shows the write of q=bug only now: the filter is still on its way.
+    navigationLanded("/t?q=bug");
+    replaceSearch((prev) => ({ ...prev, q: "bugs" }));
+    expect(win.replaced).toEqual(["/t?q=bug"]);
+    win.go("/t?q=bug&blocked=1");
+    navigationLanded("/t?q=bug&blocked=1");
+    expect(win.replaced).toEqual(["/t?q=bug", "/t?q=bugs&blocked=1"]);
+  });
+
+  it("leaves nothing pending after a link to the window's address while another navigation is on its way", () => {
+    const win = stubWindow("/board/main/tasks");
+    const navigate = captureNavigate();
+    void navigate({ search: (prev) => ({ ...prev, view: "all" }) });
+    // The sidebar's Tasks: Next.js drops the view's navigation, and the address stays.
+    clickLink("/board/main/tasks");
+    replaceSearch((prev) => ({ ...prev, q: "bug" }));
+    expect(win.replaced).toEqual(["/board/main/tasks?q=bug"]);
+  });
+
+  it("drops a waiting search change when a navigation with a search of its own starts", () => {
+    const win = stubWindow("/board/main/tasks");
+    const navigate = captureNavigate();
+    void navigate({ search: (prev) => ({ ...prev, view: "all" }) });
+    replaceSearch((prev) => ({ ...prev, q: "bug" }));
+    clickLink("/board/main/tasks");
+    expect(win.replaced).toEqual([]);
+  });
+
+  it("writes at once when the pending navigation already shows in the address", () => {
+    const win = stubWindow("/t");
+    const navigate = captureNavigate();
+    void navigate({ search: (prev) => ({ ...prev, blocked: 1 }) });
+    win.go("/t?blocked=1");
+    replaceSearch((prev) => ({ ...prev, q: "bug" }));
+    expect(win.replaced).toEqual(["/t?blocked=1&q=bug"]);
+  });
+
+  it("stops waiting for a navigation that never landed", () => {
+    vi.useFakeTimers();
+    const win = stubWindow("/t");
+    const navigate = captureNavigate();
+    void navigate({ search: (prev) => ({ ...prev, blocked: 1 }) });
+    replaceSearch((prev) => ({ ...prev, q: "bu" }));
+    expect(win.replaced).toEqual([]);
+    vi.advanceTimersByTime(PENDING_STALE_MS + 1);
+    replaceSearch((prev) => ({ ...prev, q: "bug" }));
+    expect(win.replaced).toEqual(["/t?q=bu", "/t?q=bug"]);
   });
 });
 

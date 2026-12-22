@@ -34,8 +34,8 @@ function random(seed: number) {
 /**
  * Types `word` one letter every `perKey` ms into the board's find box, wired as the toolbar
  * wires it: the box writes FIND_WAIT_MS after the last key; a write changes the window's address
- * at once (history.replaceState), and pages render it `lag` ms later. Meanwhile older copies of
- * the page render older q values the box wrote, out of order, and halfway through the page mounts
+ * at once (history.replaceState), and the page renders it `lag` ms later. Meanwhile renders
+ * started earlier show older q values the box wrote, out of order, and halfway through the page mounts
  * again from an old q. Each render's q goes through seeFind, as the toolbar's effect does, and a
  * lost write is written again (findLost). Returns every text the box showed, and the end state.
  */
@@ -58,7 +58,7 @@ function typeWord(word: string, perKey: number, lag: number, seed: number, start
     windowQ = q;
     written.push(q);
     setTimeout(() => render(q), lag);
-    // An older copy of the page renders an older q, late, at some point.
+    // A render started earlier shows an older q, late, at some point.
     const old = written[Math.floor(next() * written.length)];
     setTimeout(() => render(old), Math.floor(next() * (lag + 900)));
   };
@@ -66,7 +66,7 @@ function typeWord(word: string, perKey: number, lag: number, seed: number, start
   for (let index = 0; index < word.length; index++) {
     const value = typed.slice(0, (start ?? "").length + index + 1);
     setTimeout(() => {
-      typeFind(BOARD, value, write);
+      typeFind(BOARD, PATH, value, write);
       look();
     }, index * perKey);
   }
@@ -120,7 +120,7 @@ describe("find box", () => {
   });
 
   it("keeps the text when a render shows an older write after newer typing", () => {
-    // q=b written at 315 ms; "bu" and "bul" typed; a copy of the page renders b at 1581 ms.
+    // q=b written at 315 ms; "bu" and "bul" typed; a late render shows b at 1581 ms.
     let state = findWrote(findTyped(findStart(undefined), "b"), "b");
     state = findTyped(state, "bul");
     expect(findSeen(state, "b").text).toBe("bul");
@@ -133,10 +133,10 @@ describe("find box", () => {
 
   it("keeps the text when the page mounts again mid-typing", () => {
     findEntry(BOARD, PATH, undefined);
-    typeFind(BOARD, "re", noWrite);
+    typeFind(BOARD, PATH, "re", noWrite);
     wroteFind(BOARD, "re");
-    typeFind(BOARD, "regres", noWrite);
-    // A new copy of the page renders with the q of its own address.
+    typeFind(BOARD, PATH, "regres", noWrite);
+    // The page mounts again and renders with the q of its own address.
     expect(findEntry(BOARD, PATH, "re").text).toBe("regres");
     seeFind(BOARD, "re");
     expect(findNow(BOARD)!.text).toBe("regres");
@@ -144,7 +144,7 @@ describe("find box", () => {
 
   it("takes a q it never wrote from a render", () => {
     findEntry(BOARD, PATH, "bug");
-    typeFind(BOARD, "bugs", noWrite);
+    typeFind(BOARD, PATH, "bugs", noWrite);
     seeFind(BOARD, "design");
     expect(findNow(BOARD)).toEqual({ text: "design", own: ["design"] });
   });
@@ -152,10 +152,10 @@ describe("find box", () => {
   it("follows Back, also to a q it wrote", () => {
     // Typed "bug" (one entry), added a filter (a new entry), typed "design", then Back.
     findEntry(BOARD, PATH, undefined);
-    typeFind(BOARD, "bug", noWrite);
+    typeFind(BOARD, PATH, "bug", noWrite);
     wroteFind(BOARD, "bug");
     findNavigation(`${PATH}?q=bug`, `${PATH}?q=bug&blocked=1`, true);
-    typeFind(BOARD, "design", noWrite);
+    typeFind(BOARD, PATH, "design", noWrite);
     wroteFind(BOARD, "design");
     findPopState(PATH, "?q=bug");
     expect(findNow(BOARD)).toEqual({ text: "bug", own: ["bug"] });
@@ -168,16 +168,16 @@ describe("find box", () => {
 
   it("follows Back while a write is still waiting", () => {
     findEntry(BOARD, PATH, "bug");
-    typeFind(BOARD, "bugs", noWrite);
+    typeFind(BOARD, PATH, "bugs", noWrite);
     findPopState(PATH, "?view=all");
     expect(findNow(BOARD)!.text).toBe("");
   });
 
   it("keeps the text across a filter change, and writes it again if the URL lost it", () => {
     findEntry(BOARD, PATH, undefined);
-    typeFind(BOARD, "bul", noWrite);
+    typeFind(BOARD, PATH, "bul", noWrite);
     wroteFind(BOARD, "bul");
-    typeFind(BOARD, "bulk", noWrite);
+    typeFind(BOARD, PATH, "bulk", noWrite);
     wroteFind(BOARD, "bulk");
     // A filter that was on its way when "bulk" was written lands with q=bul.
     findNavigation(`${PATH}?q=bul`, `${PATH}?q=bul&blocked=1`, true);
@@ -195,9 +195,9 @@ describe("find box", () => {
 
   it("takes the q of a link, also on the page", () => {
     findEntry(BOARD, PATH, undefined);
-    typeFind(BOARD, "bu", noWrite);
+    typeFind(BOARD, PATH, "bu", noWrite);
     wroteFind(BOARD, "bu");
-    typeFind(BOARD, "bug", noWrite);
+    typeFind(BOARD, PATH, "bug", noWrite);
     findNavigation(`${PATH}?q=bu`, `${PATH}?q=bu`, false);
     expect(findNow(BOARD)!.text).toBe("bu");
     // The sidebar's Tasks: a link with no q clears the box.
@@ -213,7 +213,7 @@ describe("find box", () => {
 
   it("starts again from the URL after the page was left", () => {
     findEntry(BOARD, PATH, undefined);
-    typeFind(BOARD, "bug", noWrite);
+    typeFind(BOARD, PATH, "bug", noWrite);
     wroteFind(BOARD, "bug");
     findNavigation(`${PATH}?q=bug`, "/board/main/inbox", false);
     expect(findNow(BOARD)).toBeNull();
@@ -221,6 +221,29 @@ describe("find box", () => {
     // A link from elsewhere to the page brings its q, also one the box wrote before.
     findNavigation("/board/main/inbox", `${PATH}?q=bug`, false);
     expect(findNow(BOARD)!.text).toBe("bug");
+  });
+
+  it("keeps a key typed while a navigation away is on its way", () => {
+    findEntry(BOARD, PATH, "bug");
+    findNavigation(`${PATH}?q=bug`, "/board/main/inbox", false);
+    expect(findNow(BOARD)).toBeNull();
+    // The page still shows: the key starts the box again from the URL and stays.
+    typeFind(BOARD, PATH, "bugs", noWrite);
+    expect(findNow(BOARD)!.text).toBe("bugs");
+    expect(findNow(BOARD)!.own).toEqual([undefined]);
+  });
+
+  it("drops a waiting write once the window shows another page", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("window", { location: { pathname: PATH, search: "?q=bug" } });
+    const writes: (string | undefined)[] = [];
+    findEntry(BOARD, PATH, "bug");
+    typeFind(BOARD, PATH, "bugs", (q) => writes.push(q));
+    vi.stubGlobal("window", { location: { pathname: "/board/main/inbox", search: "" } });
+    vi.advanceTimersByTime(FIND_WAIT_MS);
+    expect(writes).toEqual([]);
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   it("ends the typing session when Back leaves the page", () => {
@@ -231,14 +254,14 @@ describe("find box", () => {
 
   it("leaves other pages' navigations alone", () => {
     findEntry(BOARD, PATH, "bug");
-    typeFind(BOARD, "bugs", noWrite);
+    typeFind(BOARD, PATH, "bugs", noWrite);
     findNavigation("/board/main/inbox", "/board/main/c/eng", false);
     expect(findNow(BOARD)!.text).toBe("bugs");
   });
 
   it("clears with Escape: the empty write is the box's own", () => {
     findEntry(BOARD, PATH, "bug");
-    typeFind(BOARD, "", noWrite);
+    typeFind(BOARD, PATH, "", noWrite);
     wroteFind(BOARD, undefined);
     seeFind(BOARD, "bug");
     expect(findNow(BOARD)!.text).toBe("");
@@ -264,10 +287,10 @@ describe("find box", () => {
     vi.useFakeTimers();
     const writes: (string | undefined)[] = [];
     findEntry(BOARD, PATH, undefined);
-    typeFind(BOARD, "b", (q) => writes.push(q));
+    typeFind(BOARD, PATH, "b", (q) => writes.push(q));
     vi.advanceTimersByTime(100);
-    typeFind(BOARD, "bu", (q) => writes.push(q));
-    // A new copy of the page: the write waiting for "bu" still comes.
+    typeFind(BOARD, PATH, "bu", (q) => writes.push(q));
+    // The page mounts again: the write waiting for "bu" still comes.
     findEntry(BOARD, PATH, undefined);
     vi.advanceTimersByTime(FIND_WAIT_MS);
     expect(writes).toEqual(["bu"]);
@@ -279,7 +302,7 @@ describe("find box", () => {
     vi.useFakeTimers();
     const writes: (string | undefined)[] = [];
     findEntry(BOARD, PATH, "bug");
-    typeFind(BOARD, "bugs", (q) => writes.push(q));
+    typeFind(BOARD, PATH, "bugs", (q) => writes.push(q));
     findPopState(PATH, "?q=design");
     vi.advanceTimersByTime(FIND_WAIT_MS);
     expect(writes).toEqual([]);

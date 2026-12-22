@@ -1,9 +1,11 @@
 // The Find tasks box and the URL's q. The box shows what you type at once and writes it to the
 // URL a little later (debounced), with the browser's own history.replaceState (replaceSearch in
-// lib/router.tsx): no Next.js navigation, so no copy of the page with an older q is made.
+// lib/router.tsx), without a Next.js navigation. Next.js shows the new q a moment later, in a
+// transition, so renders can show a q older than what is typed.
 //
-// What the box holds lives here, outside React, one per board (useFindText), so a copy of the
-// page that renders late with an older URL, or a page that mounts again, shows the same text.
+// What the box holds lives here, outside React, one per board (useFindText). The box changes its
+// text only from what you type and from changes from outside, never while React renders, so a
+// render that runs late or is thrown away, or a page that mounts again, shows the same text.
 // While you type, every q the box wrote is its own: a render that shows one of them, however
 // late or out of order, is the URL catching up, and the text stays. The box takes a new text
 // only from a change from outside:
@@ -11,7 +13,8 @@
 // - a navigation in the app with a search of its own (a link, the switcher, the sidebar), or one
 //   that keeps the search but brings a q the box never wrote;
 // - a render with a q the box never wrote (a way in that sends no event).
-// Leaving the page ends the typing session: the next visit starts from its URL.
+// Leaving the page ends the typing session: the next visit starts from its URL. A key typed
+// while the navigation away is still on its way starts a new one from the URL.
 import { Debouncer } from "@tanstack/react-pacer";
 import { useState, useSyncExternalStore } from "react";
 
@@ -52,7 +55,7 @@ export function findWrote(state: FindState, q: string | undefined): FindState {
 
 /**
  * A render shows the URL's q. One this box wrote, or the q of what is typed, keeps the text
- * (the URL catching up, late or out of order, or an older copy of the page). Any other q came
+ * (the URL catching up, late or out of order, or a render React started earlier). Any other q came
  * from outside, and the box takes it. Returns the same state when nothing changes.
  */
 export function findSeen(state: FindState, q: string | undefined): FindState {
@@ -124,19 +127,32 @@ const writers = new Map<string, Debouncer<(text: string, write: FindWrite) => vo
 /** Writes q to the URL (the page's replaceSearch). */
 export type FindWrite = (q: string | undefined) => void;
 
+/** Whether the window shows the page at `path` (always true without a window, in tests). */
+function onPage(path: string | undefined): boolean {
+  return typeof window === "undefined" || window.location.pathname === path;
+}
+
 /**
- * You typed `text` in the board's find box. `write` puts its q in the URL FIND_WAIT_MS after the
- * last key, unless the box took a change from outside meanwhile (the typing is gone then).
+ * You typed `text` in the board's find box, on its Tasks page at `path`. `write` puts its q in
+ * the URL FIND_WAIT_MS after the last key, unless the box took a change from outside meanwhile
+ * (the typing is gone then) or the page was left. A box whose typing session ended (a navigation
+ * away is on its way) starts again from the URL's q, so the key is kept.
  */
-export function typeFind(board: string, text: string, write: FindWrite): void {
-  const state = findNow(board);
-  if (!state) return;
+export function typeFind(board: string, path: string, text: string, write: FindWrite): void {
+  const state =
+    findNow(board) ??
+    findEntry(
+      board,
+      path,
+      typeof window === "undefined" ? undefined : queryOf(window.location.search),
+    );
   setState(board, findTyped(state, text));
   let writer = writers.get(board);
   if (!writer) {
     writer = new Debouncer(
       (typed: string, send: FindWrite) => {
-        if (findNow(board)?.text !== typed) return;
+        const entry = entries.get(board);
+        if (entry?.state.text !== typed || !onPage(entry.path)) return;
         const q = findQuery(typed);
         wroteFind(board, q);
         send(q);
@@ -226,8 +242,8 @@ export function resetFindBoxes(): void {
 }
 
 /**
- * The board's find box, shared by every copy of its Tasks page (at `path`): the text survives a
- * late render with an older q and a page that mounts again. `q` is the URL's q this render shows;
+ * The board's find box, shared by every render of its Tasks page (at `path`): the text survives
+ * a late render with an older q and a page that mounts again. `q` is the URL's q this render shows;
  * it starts the box when there is none yet.
  */
 export function useFindText(board: string, path: string, q: string | undefined): FindState {

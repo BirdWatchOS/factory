@@ -72,6 +72,28 @@ describe("an Undo", () => {
     expect(end).toHaveBeenCalledWith(true);
   });
 
+  it("closes the waiting notice at once when the change was not saved", async () => {
+    vi.useFakeTimers();
+    toasts.add.mockClear();
+    toasts.close.mockClear();
+    let fail!: (error: Error) => void;
+    const saved = new Promise<number>((_resolve, reject) => (fail = reject));
+    const notify = vi.fn();
+    const running = createUndo(saved, async () => ({ notice: null, keep: true }), {
+      notify,
+      pending: "Undoing #12…",
+    }).run();
+    expect(toasts.add).toHaveBeenCalledOnce();
+    const [{ id }] = toasts.add.mock.calls[0]!;
+    fail(new Error("offline"));
+    // No wait: there is nothing to read in "Undoing…" once the save failed.
+    await vi.advanceTimersByTimeAsync(0);
+    await running;
+    expect(toasts.close).toHaveBeenCalledExactlyOnceWith(id);
+    expect(notify).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
   it("says so when the Undo itself fails, and shows the change again", async () => {
     const notify = vi.fn();
     const end = vi.fn();

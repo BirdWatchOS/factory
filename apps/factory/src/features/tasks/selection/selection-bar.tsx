@@ -108,12 +108,14 @@ export function SelectionBar({ board, className }: { board: string; className?: 
     if (which !== null) openedOn.current = focusedRowId();
     setMenu(which);
   };
-  // With focus on no row (Mod+A, a click on the bar), the first changed row on the page is the
-  // one whose place focus keeps: when the change moves every selected row out of the view, focus
-  // goes to the row that took its place, else to the empty list's message, never to the page.
+  // With focus on no row (Mod+A, a click on the bar), the first changed row in the bar's own list
+  // is the one whose place focus keeps: when the change moves every selected row out of the view,
+  // focus goes to the row that took its place, else to the empty list's message, never to the
+  // page. The bar's own list, not the page: Next.js keeps pages left earlier, hidden, with rows.
   const update: typeof bulkUpdate = (changeBoard, changed, change) => {
     const ids = new Set(changed.map((root) => root.id));
-    const row = openedOn.current ?? rowOrder(document).find((id) => ids.has(id)) ?? null;
+    const list = sheetAnchor.current?.closest("[data-select-list]") ?? null;
+    const row = openedOn.current ?? rowOrder(list).find((id) => ids.has(id)) ?? null;
     bulkUpdate(changeBoard, changed, change);
     if (row !== null) keepRowFocus(taskTargetKey("row", changeBoard, row));
   };

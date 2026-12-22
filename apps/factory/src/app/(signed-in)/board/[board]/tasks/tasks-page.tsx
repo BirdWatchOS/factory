@@ -222,8 +222,14 @@ export function TasksPage() {
           title="Tasks could not load"
         />
       ) : groups.length === 0 ? (
-        // When a change moves the last rows out of the view, focus comes here (task-keys.ts).
-        <div className="mt-4 outline-none" data-row-focus-fallback="" tabIndex={-1}>
+        // When a change moves the last rows out of the view, focus comes here, and only then can
+        // it take focus (task-keys.ts).
+        <div
+          aria-label="Tasks"
+          className="mt-4 rounded-[10px] focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+          data-row-focus-fallback=""
+          role="group"
+        >
           {empty}
         </div>
       ) : (
