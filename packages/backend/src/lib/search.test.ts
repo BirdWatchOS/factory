@@ -33,6 +33,17 @@ test.each([
   expect(parseSearch(q).tsquery).toBe(tsquery);
 });
 
+test.each([
+  ["bul", "'bul':*"],
+  ["e2e-p", "('e2e':* <-> 'p':*)"],
+  ["e2e-p4-a bu", "('e2e':* <-> 'p4':* <-> 'a':*) & 'bu':*"],
+  ["a", "'a'"],
+  ['"exact phr"', "('exact' <-> 'phr')"],
+  ["ship -stag", "'ship':* & !'stag'"],
+])("parseSearch(%j) by word starts is %s", (q, tsquery) => {
+  expect(parseSearch(q, { wordStarts: true }).tsquery).toBe(tsquery);
+});
+
 test.each(["", "   ", "-deploy", '-"dry run"', "...///", "*", "- -", '""'])(
   "parseSearch(%j) matches nothing",
   (q) => {

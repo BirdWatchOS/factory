@@ -1058,8 +1058,9 @@ function taskFilterSql(board: Board, caller: Caller, f: TaskFilters): SqlQuery {
   } else if (f.run !== undefined) {
     fail("invalid_request", "run is active or failed.");
   }
+  // The list filters as you type (Find tasks): each word matches the start of a word.
   if (f.q !== undefined && f.q.trim() !== "") {
-    where.push(messageMatchSql(f.q) ?? sql`false`);
+    where.push(messageMatchSql(f.q, { wordStarts: true }) ?? sql`false`);
   }
   const scope = check.channelScope(f.channel);
   if (scope) {

@@ -477,6 +477,13 @@ describe("the task list", () => {
     const found = await ana.query(api.board.tasks, { board, q: "zebra", limit: 1 });
     expect(found.tasks.map((x) => x.root.id)).toEqual([ids[0]]);
     expect(found.counts.todo).toBe(1);
+    // Find tasks matches word starts as you type, as in Linear.
+    await make(ana, "Bulk e2e-p4-a regression");
+    for (const typed of ["zeb", "zebra nee", "bul", "regress", "e2e-p", "e2e-p4-a bu"]) {
+      const partial = await ana.query(api.board.tasks, { board, q: typed, limit: 5 });
+      expect(partial.tasks.length, typed).toBe(1);
+    }
+    expect((await ana.query(api.board.tasks, { board, q: "ulk", limit: 5 })).tasks).toEqual([]);
     expect(await codeOf(ana.query(api.board.tasks, { board, next: "nonsense" }))).toBe(
       "invalid_cursor",
     );

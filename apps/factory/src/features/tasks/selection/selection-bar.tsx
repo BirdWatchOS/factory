@@ -27,7 +27,7 @@ import { useActorNames } from "~/features/chat/queries";
 import { actorName, type MessageView, type TaskPriority, type TaskStatus } from "~/lib/board";
 
 import { taskQueries } from "../queries";
-import type { TaskMenu } from "../task-keys";
+import { keepRowFocus, type TaskMenu, taskTargetKey } from "../task-keys";
 import {
   assigneeMenuOptions,
   type MenuOption,
@@ -44,7 +44,7 @@ import {
   MIXED,
   selectedText,
 } from "./selection-model";
-import { useSelectedIds, useSelectionMenus, useSelectionStore } from "./selection";
+import { focusedRowId, useSelectedIds, useSelectionMenus, useSelectionStore } from "./selection";
 
 const ME = "__me__";
 const NONE = "__none__";
@@ -94,13 +94,27 @@ export function SelectionBar({ board, className }: { board: string; className?: 
   const clear = useSelectionStore((state) => state.clear);
   const roots = useSelectedRoots(board, ids).filter((root) => root.task && !root.deleted);
   const [menu, setMenu] = useState<TaskMenu | null>(null);
-  const update = useBulkUpdate();
+  const bulkUpdate = useBulkUpdate();
+  // The selected row that had focus when a menu opened (S, A, P or L on it): a change that
+  // moves the selected rows to another group keeps focus on it, wherever it goes.
+  const openedOn = useRef<string | null>(null);
+  const openMenu = (which: TaskMenu | null) => {
+    if (which !== null) openedOn.current = focusedRowId();
+    setMenu(which);
+  };
+  const update: typeof bulkUpdate = (changeBoard, changed, change) => {
+    bulkUpdate(changeBoard, changed, change);
+    const row = openedOn.current;
+    if (row !== null && changed.some((root) => root.id === row)) {
+      keepRowFocus(taskTargetKey("row", changeBoard, row));
+    }
+  };
   const me = useMe();
   const names = useActorNames();
   const nameOf = (actor: string) => names.get(actor) ?? actorName(actor);
   // The bar counts the tasks a change acts on (useKeepListed drops the ones that left the list).
   const shown = roots.length > 0;
-  useSelectionMenus(setMenu, shown);
+  useSelectionMenus(openMenu, shown);
   const phone = useMediaQuery("max-sm");
   // At phone width the menus open above the bar, as wide as the screen less 0.5rem a side: the
   // anchor is that wide, so a menu (at least as wide as its anchor) never makes the page scroll
@@ -121,7 +135,7 @@ export function SelectionBar({ board, className }: { board: string; className?: 
   const assignee = commonValue(tasks.map((task) => task.assignee));
   const control = (which: TaskMenu) => ({
     open: menu === which,
-    onOpenChange: (open: boolean) => setMenu(open ? which : null),
+    onOpenChange: (open: boolean) => openMenu(open ? which : null),
   });
   const count = roots.length;
   const what = `${count} selected ${count === 1 ? "task" : "tasks"}`;

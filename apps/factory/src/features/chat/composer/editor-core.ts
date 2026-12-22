@@ -95,6 +95,8 @@ export function composerExtensions(config: ComposerExtensionConfig): Extensions 
     StarterKit.configure({
       heading: { levels: [1, 2, 3, 4, 5, 6] },
       underline: false,
+      // Code is never spell-checked.
+      code: { HTMLAttributes: { spellcheck: "false" } },
       codeBlock: false,
       link: {
         openOnClick: false,
@@ -103,7 +105,7 @@ export function composerExtensions(config: ComposerExtensionConfig): Extensions 
         defaultProtocol: "https",
       },
     }),
-    ComposerCodeBlock,
+    ComposerCodeBlock.configure({ HTMLAttributes: { spellcheck: "false" } }),
     ComposerMarkdown,
     Placeholder.configure({ placeholder: () => config.placeholder() }),
     createMention(config.trigger),

@@ -1,10 +1,10 @@
 // Task writes. Every task change is an optimistic update (data/optimistic.ts), so the status,
 // assignee, priority, the task's place in every list and every count move when you act, and roll
-// back if the server refuses. A change made from a menu or a key shows a toast with Undo for 5
-// seconds, as in Linear; pressing Undo shows the earlier values at once, waits for the change to
-// be saved, then sends the earlier values of what the server saved, only if nobody changed them
-// since (updateTask's expect fields, 409 task_changed), and says so in a notice when it cannot
-// (undo.ts).
+// back if the server refuses. A change made from a menu or a key shows a notice with Undo for 5
+// seconds, as in Linear, and Mod+Z undoes it while the notice shows (undo.ts startTaskChange);
+// Undo shows the earlier values at once, waits for the change to be saved, then sends the
+// earlier values of what the server saved, only if nobody changed them since (updateTask's
+// expect fields, 409 task_changed), and its notice says what it did (undo.ts).
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -39,7 +39,7 @@ import { taskPriorityLabel } from "~/components/task-priority";
 import { taskStatusLabel } from "~/components/task-status";
 
 import { restoreFocusAfterUndo, trackFocusOutsideToasts } from "./task-keys";
-import { createUndo, holdUndoNotices } from "./undo";
+import { createUndo, startTaskChange } from "./undo";
 
 /** What a person changes on one task from a menu or a key. */
 export interface TaskFields {
@@ -49,8 +49,6 @@ export interface TaskFields {
 }
 
 type UpdateArgs = FunctionArgs<typeof api.board.updateTask>;
-
-const UNDO_MS = 5000;
 
 /** The fields of `after` that differ from `before`, as updateTask takes them. */
 export function changedFields(before: TaskView, after: TaskView): TaskFields {
@@ -217,6 +215,11 @@ export function undoRefusedTitle(id: string, who: string | null): string {
   return `${who ?? "Someone"} changed #${id} since; not undone.`;
 }
 
+/** The notice when an Undo of one task's change worked: "Undone for #12." */
+export function undoneTitle(id: string): string {
+  return `Undone for #${id}.`;
+}
+
 /** The notice when the server moved nothing, so an Undo has nothing to put back. */
 export function nothingToUndoTitle(id: string): string {
   return `Nothing to undo: #${id} was not changed.`;
@@ -268,10 +271,10 @@ export function useUpdateTask(): (
       }
       return null;
     };
-    let toast: string | null = null;
+    let closeNotice: (() => void) | null = null;
     const saved = send(args);
     saved.catch((error: unknown) => {
-      if (toast) toastManager.close(toast);
+      closeNotice?.();
       toastManager.add({ type: "error", title: changeErrorTitle(root.id, error) });
     });
     if (!undoable) return;
@@ -284,7 +287,7 @@ export function useUpdateTask(): (
         }
         try {
           await send(back);
-          return { notice: null, keep: true };
+          return { notice: { type: "success", title: undoneTitle(root.id) }, keep: true };
         } catch (error) {
           return {
             notice:
@@ -298,35 +301,17 @@ export function useUpdateTask(): (
       // The earlier values show when Undo is pressed, also while the change is being saved.
       { show: () => holdOptimistic(queryClient, (store) => optimistic(store, undoable)) },
     );
-    // What had focus before Undo was pressed (a press focuses the toast's button, or, in
-    // Safari, nothing), so focus goes back there and not to the page. F6 into the toasts
-    // gives Undo focus from the toast itself: then the last control outside the toasts.
+    // Mod+Z and the notice's Undo put focus back where it was, and keep it with the task's row
+    // as Undo moves it. F6 into the toasts gives Undo focus from the toast itself: then the
+    // last control outside the toasts.
     trackFocusOutsideToasts();
-    let focusedBefore: Element | null = null;
-    const release = holdUndoNotices();
-    toast = toastManager.add({
-      type: "success",
-      title: changeToastTitle(root.id, before, after, nameOf, me),
-      timeout: UNDO_MS,
-      actionProps: {
-        children: "Undo",
-        onPointerDown: () => {
-          focusedBefore = document.activeElement;
-        },
-        onFocus: (event) => {
-          focusedBefore ??= event.relatedTarget;
-        },
-        // A press that lands while the toast is closing (its time ran out on the way) still
-        // undoes; a second press does nothing more.
-        onClick: () => {
-          if (undo.started()) return;
-          restoreFocusAfterUndo(focusedBefore, root.board, root.id);
-          if (toast) toastManager.close(toast);
-          void undo.run();
-        },
-      },
-      onClose: release,
+    const notice = startTaskChange((_by, before) => {
+      if (undo.started()) return;
+      restoreFocusAfterUndo(before, root.board, root.id);
+      void undo.run();
     });
+    closeNotice = notice.end;
+    notice.show({ type: "success", title: changeToastTitle(root.id, before, after, nameOf, me) });
   };
 }
 

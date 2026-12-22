@@ -35,7 +35,7 @@ vi.mock("./task-keys", () => ({
 }));
 
 import { useUpdateTask } from "./mutations";
-import { UNDO_NOTICE_ID_PREFIX } from "./undo";
+import { runLatestUndo, UNDO_NOTICE_ID_PREFIX } from "./undo";
 
 const root = {
   id: "12",
@@ -108,6 +108,8 @@ function notices() {
 const open = new Map<string, { onClose?: () => void }>();
 
 beforeEach(() => {
+  // An earlier test's change leaves Mod+Z with nothing to undo.
+  runLatestUndo();
   vi.stubGlobal("navigator", { onLine: true });
   calls.length = 0;
   patches.length = 0;
@@ -195,5 +197,43 @@ describe("Undo of one task change", () => {
     await flush();
     expect(calls).toHaveLength(1);
     expect(notices()).toEqual(["Nothing to undo: #12 was not changed."]);
+  });
+
+  it("Mod+Z undoes it while its notice shows, and says so", async () => {
+    vi.stubGlobal("document", { activeElement: null });
+    useUpdateTask()(root, { priority: "low" });
+    calls[0]!.resolve();
+    await flush();
+    expect(runLatestUndo()).toBe(true);
+    // The notice closes with the Undo, and a second Mod+Z has nothing to undo.
+    expect([...open.keys()].some((id) => !id.startsWith(UNDO_NOTICE_ID_PREFIX))).toBe(false);
+    expect(runLatestUndo()).toBe(false);
+    await flush();
+    expect(calls[1]!.args).toEqual({
+      board: "main",
+      id: "12",
+      priority: "high",
+      expectPriority: "low",
+    });
+    calls[1]!.resolve();
+    await flush();
+    expect(notices()).toEqual(["Undone for #12."]);
+    vi.unstubAllGlobals();
+  });
+
+  it("Mod+Z does nothing once the notice has closed", () => {
+    useUpdateTask()(root, { priority: "low" });
+    const [id] = [...open.keys()];
+    toasts.close(id!);
+    expect(runLatestUndo()).toBe(false);
+  });
+
+  it("shows one change notice at a time: a newer change closes the older one's", async () => {
+    const update = useUpdateTask();
+    update(root, { priority: "low" });
+    const first = [...open.keys()];
+    update({ ...root, id: "13" } as MessageView, { priority: "low" });
+    expect([...open.keys()]).toHaveLength(1);
+    expect(open.has(first[0]!)).toBe(false);
   });
 });

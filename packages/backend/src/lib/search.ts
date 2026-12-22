@@ -43,6 +43,18 @@ interface Term {
   parts: string[];
   prefix: boolean;
   negate: boolean;
+  /** Typed in quotes: "exact phrase". */
+  quoted: boolean;
+}
+
+/** How a search reads its words. */
+export interface SearchOptions {
+  /**
+   * Every word of an unquoted term matches the start of a word, as a filter does while you type:
+   * "bul" finds "bulk", "e2e-p" finds "e2e-p4". A word of one character matches a whole word,
+   * unless it ends a term of several words ("e2e-p"), which keeps it bounded.
+   */
+  wordStarts?: boolean;
 }
 
 /** A word quoted for to_tsquery, so tsquery syntax in it (& | ! ( ) < > : * ') is plain text. */
@@ -50,12 +62,15 @@ function quote(part: string): string {
   return `'${part.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
 }
 
-function termQuery(term: Term): string {
+function termQuery(term: Term, { wordStarts = false }: SearchOptions): string {
   const last = term.parts.length - 1;
-  const parts = term.parts.map((part, i) =>
+  const starts = wordStarts && !term.negate && !term.quoted;
+  const parts = term.parts.map((part, i) => {
     // A 1-character prefix is matched as a whole word, so `a*` never reads every word on a.
-    i === last && term.prefix && [...part].length >= 2 ? `${quote(part)}:*` : quote(part),
-  );
+    const long = [...part].length >= 2;
+    const prefix = starts ? long || (i === last && last > 0) : i === last && term.prefix && long;
+    return prefix ? `${quote(part)}:*` : quote(part);
+  });
   const body = parts.length === 1 ? parts[0]! : `(${parts.join(" <-> ")})`;
   return term.negate ? `!${body}` : body;
 }
@@ -69,7 +84,10 @@ function termQuery(term: Term): string {
  * numbers such as ①), so the search checks in SQL that each one is a word, and finds nothing when
  * one is not. Otherwise Postgres would drop it, and "¹ -x" would read the whole board.
  */
-export function parseSearch(q: string): {
+export function parseSearch(
+  q: string,
+  options: SearchOptions = {},
+): {
   tsquery: string | null;
   words: string[];
   required: string[];
@@ -91,7 +109,8 @@ export function parseSearch(q: string): {
     }
     let raw: string;
     let prefix = false;
-    if (q[i] === '"') {
+    const quoted = q[i] === '"';
+    if (quoted) {
       // A phrase runs to the next quote, or to the end. A * inside it is punctuation.
       const end = q.indexOf('"', i + 1);
       raw = q.slice(i + 1, end < 0 ? q.length : end);
@@ -104,14 +123,14 @@ export function parseSearch(q: string): {
       prefix = raw.endsWith("*");
     }
     const parts = raw.split(SPLIT).filter((part) => /[\p{L}\p{N}]/u.test(part));
-    if (parts.length > 0) terms.push({ parts, prefix, negate });
+    if (parts.length > 0) terms.push({ parts, prefix, negate, quoted });
   }
   const positive = terms.filter((term) => !term.negate);
   if (positive.length === 0) return { tsquery: null, words: [], required: [] };
   const negative = terms.filter((term) => term.negate);
   const words = positive.flatMap((term) => term.parts);
   return {
-    tsquery: [...positive, ...negative].map(termQuery).join(" & "),
+    tsquery: [...positive, ...negative].map((term) => termQuery(term, options)).join(" & "),
     words,
     required: words.map(quote),
   };
@@ -121,12 +140,12 @@ export function parseSearch(q: string): {
  * The search's match on messages aliased `m`, for other lists that search (the task list's q):
  * null when the query matches nothing (an empty query, or only exclusions).
  */
-export function messageMatchSql(q: string): SqlQuery | null {
+export function messageMatchSql(q: string, options: SearchOptions = {}): SqlQuery | null {
   const text = q.trim();
   if (text.length > check.LIMITS.searchQuery) {
     fail("invalid_request", `A search is at most ${check.LIMITS.searchQuery} characters.`);
   }
-  const { tsquery, required } = parseSearch(text);
+  const { tsquery, required } = parseSearch(text, options);
   if (tsquery === null) return null;
   return sql`m.deleted = false
     and ${SEARCH_VECTOR} @@ to_tsquery('simple', ${tsquery})

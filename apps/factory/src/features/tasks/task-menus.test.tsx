@@ -117,8 +117,9 @@ describe("menu keys", () => {
       optionForFilterKey(options, query, { key: k, metaKey: false, ctrlKey: false, altKey: false });
     expect(key("i")).toBeNull();
     expect(key("I")).toBeNull();
-    // The I beside Assign to me is a hint for the key outside the menu.
-    expect(options[0]).toMatchObject({ label: "Assign to me", hint: "I" });
+    // The I key assigns you outside the menu only: the menu shows no I beside Assign to me.
+    expect(options[0]).toMatchObject({ label: "Assign to me" });
+    expect(options[0]).not.toHaveProperty("hint");
     expect(options[0]?.shortcut).toBeUndefined();
     // Number keys still pick in the status menu, but only while the box is empty.
     const pick = (k: string, query = "") =>

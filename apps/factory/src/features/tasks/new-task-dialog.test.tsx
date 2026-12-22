@@ -2,7 +2,13 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { filesInText, linkChipText, linksLabel, NewTaskDialog } from "./new-task-dialog";
+import {
+  draftHasText,
+  filesInText,
+  linkChipText,
+  linksLabel,
+  NewTaskDialog,
+} from "./new-task-dialog";
 
 vi.mock("@birdwatch/factory-ui/src/vendor/t3code/components/ui/dialog", () => {
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
@@ -102,6 +108,21 @@ describe("New task form controls", () => {
     expect(html).not.toContain("lucide-hash");
     expect(html).toContain("lucide-corner-up-left");
     expect(html).not.toContain("lucide-link-2");
+  });
+});
+
+describe("the New task draft", () => {
+  it("is kept on close once it has a title or a description", () => {
+    expect(draftHasText({ title: " ", description: "\n" })).toBe(false);
+    expect(draftHasText({ title: "Fix login", description: "" })).toBe(true);
+    expect(draftHasText({ title: "", description: "Steps" })).toBe(true);
+  });
+
+  it("offers Discard, the way to throw the draft away, once something is typed", () => {
+    const html = form("A new task");
+    expect(html).toMatch(/<button[^>]*aria-label="Discard draft"[^>]*>Discard<\/button>/);
+    expect(html).not.toMatch(/>Cancel<\/button>/);
+    expect(form()).toMatch(/>Cancel<\/button>/);
   });
 });
 

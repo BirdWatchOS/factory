@@ -8,6 +8,8 @@ const sendMutation = vi.hoisted(() => vi.fn());
 const page = vi.hoisted(() => new Map<string, string>());
 /** How each Undo press's earlier values ended: kept (true) or put back (false). */
 const ends = vi.hoisted(() => [] as boolean[]);
+/** Where each Undo put focus back: what had focus before, the board and the task. */
+const focusBack = vi.hoisted(() => [] as unknown[][]);
 
 vi.mock("@birdwatch/factory-ui/src/components/toast", () => ({ toastManager: toasts }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
@@ -28,6 +30,14 @@ vi.mock("~/data/optimistic", async (importOriginal) => ({
   },
   findMessages: () => new Map(),
 }));
+vi.mock("../task-keys", () => ({
+  restoreFocusAfterUndo: (...args: unknown[]) => focusBack.push(args),
+  trackFocusOutsideToasts: () => {},
+}));
+vi.mock("./selection", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./selection")>()),
+  focusedRowId: () => null,
+}));
 vi.mock("~/data/writes", () => ({
   holdOptimistic: (_client: unknown, update: (store: unknown) => void) => {
     update({});
@@ -36,8 +46,7 @@ vi.mock("~/data/writes", () => ({
 }));
 
 import { NOTHING_TO_UNDO, useBulkUpdate } from "./bulk-update";
-import { runPendingUndo } from "./selection";
-import { UNDO_NOTICE_ID_PREFIX } from "../undo";
+import { runLatestUndo, UNDO_NOTICE_ID_PREFIX } from "../undo";
 
 function task(id: string, patch: Partial<TaskView> = {}): MessageView {
   const view = {
@@ -128,7 +137,10 @@ function notices() {
 const open = new Map<string, { onClose?: () => void }>();
 
 beforeEach(() => {
+  // An earlier test's change leaves Mod+Z with nothing to undo.
+  runLatestUndo();
   calls.length = 0;
+  focusBack.length = 0;
   page.clear();
   ends.length = 0;
   for (const id of open.keys()) toasts.close(id);
@@ -144,7 +156,6 @@ beforeEach(() => {
     open.delete(id);
     options?.onClose?.();
   });
-  runPendingUndo();
 });
 
 const roots = [task("148", { priority: "high" }), task("139", { priority: "none" })];
@@ -172,7 +183,7 @@ describe("Undo after changing many tasks at once", () => {
     const toast = changeToast();
     // The toast's time ran out on the way: it is fading out when the press lands.
     toast.close();
-    expect(runPendingUndo()).toBe(false);
+    expect(runLatestUndo()).toBe(false);
     toast.press();
     toast.press();
     await flush();
@@ -188,7 +199,7 @@ describe("Undo after changing many tasks at once", () => {
   it("Mod+Z while the change is still being saved waits for it, then undoes it", async () => {
     useBulkUpdate()("main", roots, { priority: "low" });
     expect(page.get("148")).toBe("low");
-    expect(runPendingUndo()).toBe(true);
+    expect(runLatestUndo()).toBe(true);
     // The earlier values show at once, before the change has been saved.
     expect(Object.fromEntries(page)).toEqual({ "148": "high", "139": "none" });
     await flush();
@@ -209,7 +220,7 @@ describe("Undo after changing many tasks at once", () => {
 
   it("Mod+Z while the change is being saved, and then nothing saves: no Retry", async () => {
     useBulkUpdate()("main", roots, { priority: "low" });
-    expect(runPendingUndo()).toBe(true);
+    expect(runLatestUndo()).toBe(true);
     calls[0]!.answer(
       roots.map((root) => ({
         id: root.id,
@@ -231,10 +242,46 @@ describe("Undo after changing many tasks at once", () => {
     calls[0]!.answer();
     await flush();
     update("main", roots, { priority: "medium" });
-    expect(runPendingUndo()).toBe(true);
+    expect(runLatestUndo()).toBe(true);
     calls[1]!.answer();
     await flush();
     expect(calls[2]!.updates.map((u) => u.expectPriority)).toEqual(["medium", "medium"]);
+  });
+
+  it("shows one change notice at a time, and the newer one's Undo says what it did", async () => {
+    const update = useBulkUpdate();
+    update("main", roots, { priority: "low" });
+    calls[0]!.answer();
+    await flush();
+    const older = changeToast();
+    expect(open.size).toBe(1);
+    update("main", roots, { priority: "medium" });
+    // The older notice closes with its Undo as the newer change is made.
+    expect(open.size).toBe(0);
+    calls[1]!.answer();
+    await flush();
+    expect(open.size).toBe(1);
+    // The older notice's Undo, still fading out, does nothing.
+    older.press();
+    await flush();
+    expect(calls).toHaveLength(2);
+    changeToast().press();
+    await flush();
+    expect(calls[2]!.updates.map((u) => u.expectPriority)).toEqual(["medium", "medium"]);
+    calls[2]!.answer();
+    await flush();
+    // No change notice is left to hold it back: "Undone" shows at once.
+    expect(notices().map((n) => n.title)).toEqual(["Undone for 2 tasks."]);
+    expect([...open.keys()].every((id) => id.startsWith(UNDO_NOTICE_ID_PREFIX))).toBe(true);
+  });
+
+  it("gives focus back to the list's row after Undo", async () => {
+    useBulkUpdate()("main", roots, { priority: "low" });
+    calls[0]!.answer();
+    await flush();
+    changeToast().press();
+    // Nothing had focus before the press here: the first changed task's row takes it.
+    expect(focusBack).toEqual([[null, "main", "148"]]);
   });
 
   it("says plainly which tasks someone changed since", async () => {

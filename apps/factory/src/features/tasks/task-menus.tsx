@@ -4,8 +4,9 @@
 // label for new "key: value" or key=value text; a label that would replace the task's other value
 // of its key says so). The task panel's header, the Tasks page rows and the Inbox
 // show them; S, P, A and L open them (task-keys.ts). Each popup is named for screen readers.
-// Inside a menu only the number keys pick; every letter goes to the filter box, so typing "Ian"
-// finds Ian (the I beside Assign to me is a hint for the key outside the menu). On a closed
+// Inside a menu only the number keys pick, while the filter box is empty, and only then do their
+// hints show; every letter goes to the filter box, so typing "Ian" finds Ian (Assign to me shows
+// no I there: the I key assigns you only outside the menu). On a closed
 // menu button a letter or digit never picks an item: it goes on to the task keys. Each change
 // shows at once and offers Undo (mutations.ts useUpdateTask). After a pick on a row, focus
 // follows the task to its new place (task-keys.ts keepRowFocus). On a touch screen a menu opens
@@ -57,10 +58,11 @@ export interface MenuOption {
   value: string;
   label: string;
   icon: ReactNode;
-  /** The number key that picks it while the filter box is empty ("1"), shown at the row's end. */
+  /**
+   * The number key that picks it while the filter box is empty ("1"), shown at the row's end
+   * while it works.
+   */
   shortcut?: string;
-  /** A key shown at the row's end that works outside the menu only ("I" for Assign to me). */
-  hint?: string;
   /** More words the filter box matches. */
   keywords?: string;
 }
@@ -271,8 +273,8 @@ export function OptionMenu({
               {option.value === value ? (
                 <CheckIcon aria-hidden="true" className="size-3.5" />
               ) : null}
-              {(option.shortcut ?? option.hint) ? (
-                <Kbd className="ms-1">{option.shortcut ?? option.hint}</Kbd>
+              {option.shortcut && query === "" ? (
+                <Kbd className="ms-1">{option.shortcut}</Kbd>
               ) : null}
             </ComboboxItem>
           )}
@@ -466,7 +468,7 @@ export interface AssigneePerson {
 
 /**
  * The assignee menu's options: Assign to me (its I key works outside the menu only, so typing
- * "i" filters), No assignee, the people, and the current assignee when nobody else lists them.
+ * "i" filters, and the menu shows no I), No assignee, the people, and the current assignee when nobody else lists them.
  */
 export function assigneeMenuOptions({
   me,
@@ -484,7 +486,6 @@ export function assigneeMenuOptions({
       value: ME,
       label: "Assign to me",
       icon: <Avatar actor={me.principal} size="2xs" />,
-      hint: "I",
       keywords: `${me.name} ${me.handle} me`,
     },
     { value: NONE, label: "No assignee", icon: <UserRoundXIcon className="size-4" /> },
