@@ -1,6 +1,7 @@
 // Code blocks that scroll sideways are keyboard regions (packages/ui scroll-region.ts).
 import { RichMarkdown } from "@birdwatch/factory-ui/src/components/markdown";
 import {
+  applyScrollRegion,
   codeRegionLabel,
   markScrollRegion,
   scrolls,
@@ -21,14 +22,24 @@ const FITS: ScrollMetrics = {
 /** An element with just what markScrollRegion reads and writes. */
 function element(sizes: Partial<ScrollMetrics> = {}) {
   const attributes = new Map<string, string>();
+  const writes: string[] = [];
   return {
     attributes,
+    /** Every attribute set or removed, in order. */
+    writes,
     scrollWidth: sizes.scrollWidth ?? 300,
     clientWidth: sizes.clientWidth ?? 300,
     scrollHeight: sizes.scrollHeight ?? 80,
     clientHeight: sizes.clientHeight ?? 80,
-    setAttribute: (name: string, value: string) => attributes.set(name, value),
-    removeAttribute: (name: string) => attributes.delete(name),
+    getAttribute: (name: string) => attributes.get(name) ?? null,
+    setAttribute: (name: string, value: string) => {
+      writes.push(`set ${name}`);
+      attributes.set(name, value);
+    },
+    removeAttribute: (name: string) => {
+      writes.push(`remove ${name}`);
+      attributes.delete(name);
+    },
     hasAttribute: (name: string) => attributes.has(name),
   };
 }
@@ -97,6 +108,38 @@ describe("markScrollRegion", () => {
     pre.attributes.set("role", "presentation");
     mark(pre);
     expect(Object.fromEntries(pre.attributes)).toEqual({ role: "presentation" });
+  });
+});
+
+describe("applyScrollRegion", () => {
+  it("writes nothing when the region is already as it should be", () => {
+    const pre = element();
+    const target = pre as unknown as HTMLElement;
+    applyScrollRegion(target, "Code, ts", true);
+    expect(pre.writes).toHaveLength(4);
+    pre.writes.length = 0;
+    applyScrollRegion(target, "Code, ts", true);
+    applyScrollRegion(target, "Code, ts", true);
+    expect(pre.writes).toEqual([]);
+  });
+
+  it("writes only what changed", () => {
+    const pre = element();
+    const target = pre as unknown as HTMLElement;
+    applyScrollRegion(target, "Code, ts", true);
+    pre.writes.length = 0;
+    applyScrollRegion(target, "Code, js", true);
+    expect(pre.writes).toEqual(["set aria-label"]);
+    pre.writes.length = 0;
+    applyScrollRegion(target, "Code, js", true, false);
+    applyScrollRegion(target, "Code, js", true, false);
+    expect(pre.writes).toEqual(["remove tabindex"]);
+  });
+
+  it("writes nothing for a block that does not scroll and was never marked", () => {
+    const pre = element();
+    applyScrollRegion(pre as unknown as HTMLElement, "Code, ts", false);
+    expect(pre.writes).toEqual([]);
   });
 });
 

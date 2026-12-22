@@ -64,7 +64,10 @@ font) for the task description editor's code blocks, so they match the read-only
 `scroll-region.ts` makes a code block that scrolls sideways reachable by keyboard: while its lines
 are wider than the block, the element that scrolls gets `tabindex="0"`, the region role and a name
 such as "Code, ts", and it loses them once the lines fit. `RichMarkdown` marks Streamdown's code
-blocks this way after they are drawn, and the description editor marks its own code blocks.
+blocks this way when they come within half a screen of view, checking the blocks a change touched
+once per frame, so blocks the browser skips drawing far off screen are not measured. The
+description editor marks its own code blocks, with the tab stop only while the editor does not
+have focus: in the editor the caret is how the keyboard scrolls a code block.
 
 ## `src/components/app-modal.tsx`: ours
 

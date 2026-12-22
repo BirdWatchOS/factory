@@ -1,11 +1,16 @@
 // A code block in the description editor, drawn in Streamdown's frame (the language row, Download
 // and Copy, line numbers) like the read-only view's, so the editor swaps in without the block
 // changing height (packages/ui/src/components/code-block-frame.tsx). Only the code is editable.
-// A block whose lines are wider than it scrolls sideways, and is a keyboard region then, as in
-// the read-only view (scroll-region.ts): while the editor does not have focus, Tab (or Shift+Tab)
-// stops on it, and moves the caret to the start of its code; while the editor has focus it is no
-// tab stop, since the caret already scrolls it, and focus inside the editor would take it away
-// from the editor. A click in the block always puts the caret where it lands.
+// A block whose lines are wider than it scrolls sideways. In the editor the keyboard scrolls it
+// with the caret: Tab reaches the editor itself first (its root is the tab stop), and the arrow
+// keys move the caret along a long line. The block is also a named region, as in the read-only
+// view (scroll-region.ts), with a tab stop only while the editor does not have focus. That stop is
+// there for axe's scrollable-region-focusable check, and for Shift+Tab from after the editor,
+// which lands on it and then moves the caret to the start of its code: a region inside the editor
+// cannot keep focus. While the editor has focus the block has no tab stop, since a stop inside the
+// editor would hand focus back to the editor on each Tab and trap it there; axe may then flag a
+// wide block, which is accepted (the caret scrolls it). A click always puts the caret where it
+// lands.
 import {
   CODE_BLOCK_BODY_CLASS,
   CODE_BLOCK_CLASS,
@@ -13,8 +18,10 @@ import {
   CodeLineNumbers,
 } from "@birdwatch/factory-ui/src/components/code-block-frame";
 import {
+  applyScrollRegion,
   codeRegionLabel,
   markScrollRegion,
+  measureScrolls,
 } from "@birdwatch/factory-ui/src/components/scroll-region";
 import type { Editor } from "@tiptap/core";
 import { NodeViewContent, NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
@@ -49,6 +56,18 @@ function useEditorFocused(editor: Editor): boolean {
   return focused;
 }
 
+/** Marks the block's scrollers: every size read first, then only the attributes that change. */
+function markRegions(
+  elements: ReadonlyArray<HTMLElement | null>,
+  label: string,
+  tabbable: boolean,
+): void {
+  const found = elements
+    .filter((element) => element !== null)
+    .map((element) => ({ element, region: measureScrolls(element) }));
+  for (const { element, region } of found) applyScrollRegion(element, label, region, tabbable);
+}
+
 export function CodeBlockView({ node, editor, getPos }: ReactNodeViewProps) {
   const language = typeof node.attrs.language === "string" ? node.attrs.language : "";
   const code = node.textContent;
@@ -59,16 +78,12 @@ export function CodeBlockView({ node, editor, getPos }: ReactNodeViewProps) {
   const tabbable = !focused;
   // On every draw, as the code may have grown wider or narrower.
   useLayoutEffect(() => {
-    for (const element of [body.current, pre.current]) {
-      if (element) markScrollRegion(element, label, tabbable);
-    }
+    markRegions([body.current, pre.current], label, tabbable);
   });
   // And whenever the block changes size.
   useLayoutEffect(() => {
     const scrollers = [body.current, pre.current].filter((element) => element !== null);
-    const observer = new ResizeObserver(() => {
-      for (const element of scrollers) markScrollRegion(element, label, tabbable);
-    });
+    const observer = new ResizeObserver(() => markRegions(scrollers, label, tabbable));
     for (const element of scrollers) observer.observe(element);
     return () => observer.disconnect();
   }, [label, tabbable]);
