@@ -53,7 +53,9 @@ import {
   type KeyboardEvent,
   type RefObject,
   useEffect,
+  useEffectEvent,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -195,10 +197,33 @@ export interface NewTaskDialogProps {
   /** The status and priority the form starts with. */
   preset?: NewTaskPreset | undefined;
   onCreated?: ((taskId: string) => void) | undefined;
+  /**
+   * What gets focus back when the dialog closes, for an opener that goes away as the dialog
+   * opens: a menu item (the menu's trigger gets it instead) or the quick switcher (what had
+   * focus before it). Without it, or when it gives null, what had focus as the dialog opened.
+   */
+  returnFocus?: (() => HTMLElement | null) | undefined;
 }
 
 /** The open form's way of closing, which asks first while files upload. */
 type CloseGuard = RefObject<(() => void) | null>;
+
+/**
+ * What had focus as the dialog opened (the New task button, a list row, the list), which gets it
+ * back when the dialog closes; null when the page itself had it.
+ */
+export function openerOf(active: Element | null, page: Element | null): HTMLElement | null {
+  if (!active || active === page || !("focus" in active)) return null;
+  return active as HTMLElement;
+}
+
+/**
+ * Where focus goes as the dialog closes: back to its opener while that is still on the page,
+ * else wherever the dialog would send it.
+ */
+export function focusAfterClose(opener: HTMLElement | null): HTMLElement | true {
+  return opener?.isConnected ? opener : true;
+}
 
 export function NewTaskDialog({
   board,
@@ -208,8 +233,37 @@ export function NewTaskDialog({
   links = NO_LINKS,
   preset,
   onCreated,
+  returnFocus,
 }: NewTaskDialogProps) {
   const closeGuardRef: CloseGuard = useRef(null);
+  // The dialog opens from a key (C), a button or a row, none of them its trigger. Base UI (the
+  // dialog library) remembers what had focus only once its popup element is set, after focus has
+  // moved into the title, so it would send focus back to the title, gone by then. What had focus
+  // is read here as the dialog opens instead, before focus moves into the title.
+  const opener = useRef<HTMLElement | null>(null);
+  const openerNow = useEffectEvent(
+    () =>
+      openerOf(returnFocus?.() ?? null, document.body) ??
+      openerOf(document.activeElement, document.body),
+  );
+  useLayoutEffect(() => {
+    if (open) opener.current = openerNow();
+  }, [open]);
+  // Closed (Escape, Discard, Create): focus left on the page goes back to the opener, a frame
+  // later, once the dialog has gone.
+  useEffect(() => {
+    if (open) return;
+    const element = opener.current;
+    opener.current = null;
+    if (!element) return;
+    const frame = requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (!element.isConnected || (active !== null && active !== document.body)) return;
+      element.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+  const finalFocus = () => focusAfterClose(opener.current);
   return (
     <Dialog
       onOpenChange={(next) => {
@@ -227,6 +281,7 @@ export function NewTaskDialog({
           onCreated={onCreated}
           onOpenChange={onOpenChange}
           closeGuardRef={closeGuardRef}
+          finalFocus={finalFocus}
         />
       ) : null}
     </Dialog>
@@ -245,9 +300,12 @@ function NewTaskForm({
   onCreated,
   onOpenChange,
   closeGuardRef,
+  finalFocus,
 }: Pick<NewTaskDialogProps, "board" | "title" | "preset" | "onCreated" | "onOpenChange"> & {
   links: readonly PickedRoot[];
   closeGuardRef: CloseGuard;
+  /** Where focus goes as the dialog closes. */
+  finalFocus: () => HTMLElement | true;
 }) {
   const draftKey = JSON.stringify([board, ...locked.map((link) => link.id).sort()]);
   const baseId = useId();
@@ -437,7 +495,7 @@ function NewTaskForm({
   const labelCount = visibleLabels(draft.labels).length;
 
   return (
-    <DialogPopup className="max-w-xl" initialFocus={titleRef}>
+    <DialogPopup className="max-w-xl" finalFocus={finalFocus} initialFocus={titleRef}>
       <form
         className="contents"
         onKeyDownCapture={onKeyDown}
