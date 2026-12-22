@@ -552,7 +552,7 @@ export async function sidebar(ctx: RCtx, a: A<"sidebar">) {
  * conversations, unless a channel narrows the search (lib/direct.ts); tokens never do. On a
  * direct board's key, it searches that one conversation, for its members only.
  */
-export async function search(ctx: RCtx, a: A<"search">) {
+export async function search(ctx: RCtx, a: A<"search">, { count = false } = {}) {
   const { board, caller } = await boardFor(ctx, a.board, DIRECT);
   const alsoDirect = a.channel === undefined && board.kind !== "direct";
   return await searchMessages(ctx.db, board, caller, {
@@ -561,6 +561,7 @@ export async function search(ctx: RCtx, a: A<"search">) {
     ...(a.limit !== undefined ? { limit: a.limit } : {}),
     ...(a.next !== undefined ? { next: a.next } : {}),
     ...(alsoDirect ? { direct: await directBoardsOf(ctx.db, caller) } : {}),
+    ...(count ? { count } : {}),
   });
 }
 

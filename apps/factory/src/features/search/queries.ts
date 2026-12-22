@@ -53,6 +53,10 @@ export function asYouType(
 
 export interface MessageSearch {
   results: SearchResult[];
+  /** How many messages match in all, up to 1,000; more than `results` holds when the list is cut. */
+  total: number;
+  /** More messages match than `total` counts. */
+  totalCapped: boolean;
   /** Typing has not settled, or the newest query has not answered yet. */
   pending: boolean;
   failed: boolean;
@@ -62,7 +66,8 @@ export interface MessageSearch {
  * Searches messages as you type: waits 250ms after the last key, keeps the previous results on
  * screen while the next ones load, and sends nothing for queries under 2 characters. The last
  * word is a prefix (asYouType, with its options). `pending` stays true while the results on
- * screen answer an older query.
+ * screen answer an older query. `total` counts the matches (up to 1,000, `totalCapped` past
+ * that), so a caller can say the list is cut.
  */
 export function useMessageSearch(
   board: string,
@@ -75,7 +80,7 @@ export function useMessageSearch(
   const active = settled.length >= SEARCH_MIN_LENGTH;
   const result = useQuery({
     ...boardQuery(
-      api.board.search,
+      api.board.searchWithTotal,
       active ? { board, q: asYouType(settled, options), limit: SEARCH_LIMIT } : "skip",
     ),
     // Each query typed is a full-text search on the server; drop the ones left behind soon.
@@ -84,9 +89,12 @@ export function useMessageSearch(
     placeholderData: keepPreviousData,
   });
   const wanted = text.length >= SEARCH_MIN_LENGTH;
-  if (!wanted) return { results: [], pending: false, failed: false };
+  if (!wanted) return { results: [], total: 0, totalCapped: false, pending: false, failed: false };
+  const results = result.data?.results ?? [];
   return {
-    results: result.data ?? [],
+    results,
+    total: Math.max(result.data?.total ?? 0, results.length),
+    totalCapped: result.data?.totalCapped ?? false,
     pending: text !== settled || result.isPending || result.isPlaceholderData,
     failed: result.isError,
   };

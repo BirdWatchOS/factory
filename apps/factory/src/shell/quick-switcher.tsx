@@ -73,6 +73,8 @@ import {
   buildSwitcherGroups,
   pickRecentRoots,
   type RecentRoot,
+  searchCutText,
+  SWITCHER_CUT_HEIGHT,
   switcherListHeight,
   type SwitcherAction,
   type SwitcherItem,
@@ -304,6 +306,13 @@ function SwitcherContent({
     (group) => group.value === "threads" || group.value === "tasks" || group.value === "direct",
   )?.value;
   const typed = query.trim().length > 0;
+  // One page of hits shows; when the server found more, a line under the list says how many,
+  // and the list gives up its height so the popup still ends on a whole row. While the next
+  // query loads, the count on screen is the last query's, so the line says nothing.
+  const cut =
+    groups.length > 0 && !search.pending
+      ? searchCutText(search.results.length, search.total, search.totalCapped)
+      : null;
   return (
     <CommandPaletteContent
       items={groups}
@@ -325,7 +334,9 @@ function SwitcherContent({
       {groups.length > 0 ? (
         <div
           className="flex min-h-0 flex-col"
-          style={{ maxHeight: switcherListHeight(groups, listMaxHeight) }}
+          style={{
+            maxHeight: switcherListHeight(groups, listMaxHeight - (cut ? SWITCHER_CUT_HEIGHT : 0)),
+          }}
         >
           <CommandList scrollAreaClassName="min-h-0 max-h-[inherit]">
             {groups.map((group, index) => (
@@ -363,6 +374,7 @@ function SwitcherContent({
         </div>
       ) : null}
       <div className="shrink-0">
+        {typed ? <SearchCutNote text={cut} /> : null}
         <SearchStatus
           empty={groups.length === 0}
           failed={search.failed}
@@ -371,6 +383,33 @@ function SwitcherContent({
         />
       </div>
     </CommandPaletteContent>
+  );
+}
+
+/**
+ * "20 of 57 matches shown.", read out politely. The status line stays mounted, empty,
+ * while a query is typed, and the text fills it: screen readers skip a live region that appears
+ * with its text, so the count is read the first time too. The hint to narrow the search leaves
+ * the line at phone width, so the count always fits.
+ */
+export function SearchCutNote({ text }: { text: string | null }) {
+  return (
+    <p
+      className={
+        text
+          ? "h-8 truncate border-t border-border/60 px-4 text-muted-foreground text-xs leading-8"
+          : "sr-only"
+      }
+      data-search-cut=""
+      role="status"
+    >
+      {text ? (
+        <>
+          {text}
+          <span className="max-sm:hidden"> Add a word to narrow the search.</span>
+        </>
+      ) : null}
+    </p>
   );
 }
 

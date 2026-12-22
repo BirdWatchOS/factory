@@ -1,14 +1,15 @@
 // Sends a change to many tasks at once (POST tasks/bulk through the board's rpc, ops.updateTasks):
 // every task changes at once on the page, the server answers one result per task, and the tasks
-// it refused go back to what they were while the toast names them. More than 100 tasks go in
-// calls of 100, one after another (data/call.ts keeps writes in order), with one toast for all.
-// The page then shows each task as the server answered it: the changed ones, and the refused
-// ones as they are now (a task changed since) or as they were. The notice's Undo (or Mod+Z while
-// the change is saved and its notice shows) shows the tasks' earlier values at once, and sends
-// each changed task's earlier values in one change, built from the server's answer, leaving
-// alone a task someone changed since; it waits for the save, runs once, and its result shows in
-// an Undo notice (../undo.ts). After an Undo, focus goes back to the list's row.
-import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
+// it refused go back to what they were while the notice names them. More than 100 tasks go in
+// calls of 100, one after another (data/call.ts keeps writes in order), with one notice for all.
+// The notice shows at once, with Undo, saying what the change does; the server's answer changes
+// its words in place when some tasks did not change. The page then shows each task as the server
+// answered it: the changed ones, and the refused ones as they are now (a task changed since) or
+// as they were. The notice's Undo (or Mod+Z while its notice shows, also while the change is
+// being saved) shows the tasks' earlier values at once, and sends each changed task's earlier
+// values in one change, built from the server's answer, leaving alone a task someone changed
+// since; it waits for the save, runs once, and "Undoing…" and its result show in the change's
+// notice, in place (../undo.ts). After an Undo, focus goes back to the list's row.
 import { useQueryClient } from "@tanstack/react-query";
 
 import { cacheStore } from "~/data/local-store";
@@ -114,9 +115,10 @@ export const NOTHING_TO_UNDO = "Nothing to undo: no task was changed.";
 
 /**
  * Changes every task in `roots` the same way (Status, Assignee, Priority or a label from the
- * bar), with one toast and one Undo. Tasks the change leaves as they are send nothing. Mod+Z
+ * bar), with one notice and one Undo. Tasks the change leaves as they are send nothing. Mod+Z
  * runs the Undo from the moment the change is made, while it is still being saved, until its
- * toast closes; the toast's Undo button works until the toast is gone, also while it fades out.
+ * notice closes; the notice's Undo button works until the notice is gone, also while it fades
+ * out.
  */
 export function useBulkUpdate(): (
   board: string,
@@ -132,14 +134,19 @@ export function useBulkUpdate(): (
   const undo = async (
     board: string,
     plans: readonly BulkPlan[],
+    change: BulkChange,
     sent: Sent,
   ): Promise<UndoOutcome> => {
     const changed = plans.flatMap((plan) => {
       const server = sent.ok.get(plan.id);
       return server ? [{ plan, server }] : [];
     });
-    // Nothing was saved: the change's own notice says so.
-    if (changed.length === 0) return { notice: null, keep: true };
+    // Nothing was saved, so nothing is undone: the notice says why the change failed, without
+    // Retry (a retry would make the change the person undid).
+    if (changed.length === 0) {
+      const failed = bulkToast(change, 0, sent.failures, nameOf, me);
+      return { notice: { type: "error", title: failed.title }, keep: true };
+    }
     const undone = changed.flatMap(({ plan, server }) => {
       const item = undoFor(plan, server);
       return item ? [{ plan, server, item }] : [];
@@ -189,31 +196,32 @@ export function useBulkUpdate(): (
         setTasksEverywhere(store, board, back, me, Date.now()),
       );
     };
-    const undoing = createUndo(saving, (answer) => undo(board, plans, answer), {
-      show: showBefore,
-      pending: undoingToast(plans.length),
-    });
     // The row focus goes back to after Undo when nothing better is known: the focused row the
-    // change moved, else the first task it changed.
+    // change moved, else the first task it changed (the bar sends them in the list's order).
     trackFocusOutsideToasts();
     const focusedId = focusedRowId();
     const fallbackId = plans.some((plan) => plan.id === focusedId) ? focusedId! : plans[0]!.id;
     // Mod+Z undoes this change at once, also before the server has answered: the Undo waits
-    // for the save. A newer change closes this one's notice (undo.ts startTaskChange).
+    // for the save. Its notice takes the earlier change's place (undo.ts startTaskChange).
     const notice = startTaskChange((_by, before) => {
       if (undoing.started()) return;
       restoreFocusAfterUndo(before, board, fallbackId);
       void undoing.run();
     });
+    const undoing = createUndo(saving, (answer) => undo(board, plans, change, answer), {
+      show: showBefore,
+      pending: undoingToast(plans.length),
+      notices: notice,
+    });
+    // The notice says what the change does at once, as the page shows it, with its Undo; the
+    // server's answer changes its words in place only when some tasks did not change.
+    const expected = bulkToast(change, plans.length, [], nameOf, me);
+    notice.show({ type: "success", title: expected.title });
     const { ok, failures } = await saving;
+    // Undone while it was being saved: the Undo's notice is the only one.
+    if (undoing.started()) return;
     const toast = bulkToast(change, ok.size, failures, nameOf, me);
     if (!toast.ok) {
-      notice.end();
-      // Undone while it was being saved: a Retry would make the change the person undid.
-      if (undoing.started()) {
-        toastManager.add({ type: "error", title: toast.title });
-        return;
-      }
       const retry = () => {
         // The tasks as the page shows them now, so a retry changes what is still to change.
         const ids = new Set(plans.map((plan) => plan.id));
@@ -225,23 +233,17 @@ export function useBulkUpdate(): (
           Date.now(),
         );
       };
-      let retryId: string | null = null;
-      retryId = toastManager.add({
+      notice.fail({
         type: "error",
         title: toast.title,
-        actionProps: {
-          children: "Retry",
-          onClick: () => {
-            if (retryId) toastManager.close(retryId);
-            retry();
-          },
-        },
+        // The retried change's notice takes this one's place.
+        action: { children: "Retry", onClick: retry },
       });
       return;
     }
-    // Undone while it was being saved: the Undo's notice is the only one.
-    if (undoing.started()) return;
-    notice.show({ type: failures.length > 0 ? "info" : "success", title: toast.title });
+    if (toast.title !== expected.title) {
+      notice.show({ type: failures.length > 0 ? "info" : "success", title: toast.title });
+    }
   };
 
   return (board, roots, change) => void run(board, roots, change, Date.now());

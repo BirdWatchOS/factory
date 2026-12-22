@@ -325,15 +325,27 @@ selection.
 - Each changed task gets its own events, carrying the call's `bulk` id; the board publishes once.
 - The web app's Undo is one more call with each task's previous values and, as expect values (or
   label `if` values), what the change set, so a task someone changed since stays as it is and is
-  named in the toast. Mod+Z gives the same Undo from the moment of the change, while it is still
-  being saved (the earlier values show at once, and the Undo's call waits for the answer), until
-  its toast closes. The toast's Undo button still works while the toast fades out. When Mod+Z
-  comes while the change is being saved and the server then saves none of it, the failure shows
-  without Retry. One change toast shows at a time, for one task or many: a newer change closes
-  the older one's toast, and its Undo goes with it. A change with no toast of its own (a label
-  change, a rename) closes it too, so Mod+Z never undoes a change older than the latest one. After an Undo, focus goes back to the list's
-  row, and a status change that moves the selected rows to another group keeps focus on the
-  focused row.
+  named in the notice. The change notice shows at once, with Undo, and its words change in place
+  when the server answers that some tasks did not change. Mod+Z gives the same Undo from the
+  moment of the change, while it is still being saved (the earlier values show at once, and the
+  Undo's call waits for the answer), until its notice closes. The notice's Undo button still works
+  while the notice fades out. When Mod+Z comes while the change is being saved and the server then
+  saves none of it, the failure shows without Retry. One change notice shows at a time, for one
+  task or many: a newer change takes the older one's place, and its Undo goes with it. A
+  change with no notice of its own (a label change, a rename) closes it, so Mod+Z never undoes a
+  change older than the latest one.
+- Focus after a change from the bar or its keys: when the change moves every selected row out of
+  the view, the bar goes with its button, so the bar's menu hands focus to the row the change keeps
+  focus on (the row a key opened the menu on, else the first changed row in the list). When some
+  selected rows stay, the bar stays, and focus goes back to the bar's button (or to the row a key
+  opened the menu on), so a second change is one Tab away. While focus is still in the bar, the
+  row's watch waits, so when the bar goes a moment later (on a touch screen the tapped button keeps
+  focus) focus still lands on the row, never on the page. That row keeps focus wherever it moves; when it leaves the view, the row that took its place
+  takes focus, or the list itself when it is empty, with a visible ring. This holds however the
+  rows were picked (J and X, Mod+A, the checkboxes) and however the change was made (S then a
+  number, the bar's menus). After an Undo, focus goes back to the list's row; when the change had
+  emptied the list, the list keeps focus until Undo brings the rows back, then the first of them
+  in the list takes it.
 - A run token may not call it.
 
 ## Edits and deletes

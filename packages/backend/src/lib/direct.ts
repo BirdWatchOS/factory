@@ -65,6 +65,7 @@ export const DIRECT_FUNCTIONS = [
   "board.react",
   "board.markThreadRead",
   "board.search",
+  "board.searchWithTotal",
   "files.startUpload",
   "files.finishUpload",
   "files.describe",

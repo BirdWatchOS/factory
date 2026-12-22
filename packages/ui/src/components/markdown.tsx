@@ -11,7 +11,16 @@
 // (PlainMarkdown) and renders the same markup Streamdown would. Shiki loads only for text with a
 // fenced code block (markdown-code.ts).
 // Ours: written for Factory, not copied. The root class is the chat-markdown style (D73).
-import { createContext, type ComponentProps, Fragment, type ReactNode, use, useId } from "react";
+import {
+  createContext,
+  type ComponentProps,
+  Fragment,
+  type ReactNode,
+  use,
+  useEffect,
+  useId,
+  useState,
+} from "react";
 import { harden } from "rehype-harden";
 import {
   defaultRehypePlugins,
@@ -594,6 +603,9 @@ export function Markdown(props: MarkdownProps) {
   return isPlainText(props.children) ? <PlainMarkdown {...props} /> : <RichMarkdown {...props} />;
 }
 
+/** How long "Copied" stays in a code block's status line after its Copy (Streamdown's 2s). */
+const COPIED_MS = 2000;
+
 /** The full pipeline: Streamdown with the hardened plugins. */
 export function RichMarkdown({
   children,
@@ -609,6 +621,19 @@ export function RichMarkdown({
   const regions = useId();
   const code = CODE_BLOCK.test(children);
   useCodeScrollRegions(regions, code);
+  // A code block's Copy only swaps its icon, and Streamdown's own "Copied" region mounts with its
+  // text, which screen readers do not read. So a status line that is always there says "Copied"
+  // politely, again on each copy (a new text node each time), and empties after 2s.
+  const [copies, setCopies] = useState(0);
+  useEffect(() => {
+    if (copies === 0) return;
+    const timer = window.setTimeout(() => setCopies(0), COPIED_MS);
+    return () => window.clearTimeout(timer);
+  }, [copies]);
+  const controls = {
+    table: { copy: true, download: false, fullscreen: false },
+    code: { copy: { onCopy: () => setCopies((count) => count + 1) } },
+  };
   return (
     <RenderersContext
       value={{ origin, renderMention, renderThreadLink, inlineFiles, renderFileImage }}
@@ -616,7 +641,7 @@ export function RichMarkdown({
       <Streamdown
         className={cn("chat-markdown", MARKDOWN_RHYTHM, className)}
         mode="static"
-        controls={{ table: { copy: true, download: false, fullscreen: false } }}
+        controls={controls}
         tableMaxHeight="none"
         {...(CODE_FENCE.test(children) ? { plugins: CODE_PLUGINS } : {})}
         rehypePlugins={rehypeFor(origin, children.includes("<"))}
@@ -625,6 +650,11 @@ export function RichMarkdown({
       >
         {children}
       </Streamdown>
+      {code ? (
+        <span className="sr-only" data-code-copied="" role="status">
+          {copies > 0 ? <span key={copies}>Copied</span> : null}
+        </span>
+      ) : null}
     </RenderersContext>
   );
 }

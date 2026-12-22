@@ -3,11 +3,14 @@ import { describe, expect, it } from "vitest";
 import type { MessageView, TaskView } from "~/lib/board";
 
 import {
+  barFocusAfterChange,
   bulkToast,
   chunks,
   commonValue,
   extendRange,
   failureLine,
+  inListOrder,
+  keptRow,
   labelState,
   MIXED,
   NO_SELECTION,
@@ -343,11 +346,50 @@ describe("what the toast says", () => {
 
   it("after Undo, names the tasks changed since", () => {
     expect(undoToast(8, [{ id: "16", code: "task_changed", message: "#16 changed since." }])).toBe(
-      "Undone for 8 tasks. #16 changed since.",
+      "Undid the change to 8 tasks. #16 changed since.",
     );
-    expect(undoToast(3, [])).toBe("Undone for 3 tasks.");
+    expect(undoToast(3, [])).toBe("Undid the change to 3 tasks.");
     expect(
       undoToast(1, [{ id: "14", code: "label_conflict", message: 'Label "area" is "api".' }]),
-    ).toBe("Undone for 1 task. #14 changed since.");
+    ).toBe("Undid the change to 1 task. #14 changed since.");
+  });
+});
+
+describe("focus after a change from the bar", () => {
+  const changed = new Set(["4", "2"]);
+
+  it("keeps focus on the row a key opened the menu on", () => {
+    // J and X picked the rows, then S on #4.
+    expect(keptRow("4", ORDER, changed)).toBe("4");
+  });
+
+  it("keeps focus on the first changed row in the list, however the rows were picked", () => {
+    // Mod+A, or the checkboxes clicked #4 then #2, then a click on the bar: no row had focus.
+    expect(keptRow(null, ORDER, changed)).toBe("2");
+    expect(keptRow(null, ORDER, new Set(["9"]))).toBeNull();
+  });
+
+  it("sends the changed tasks in the list's order, the unlisted ones last", () => {
+    const picked = [{ id: "9" }, { id: "4" }, { id: "2" }];
+    expect(inListOrder(picked, ORDER).map((root) => root.id)).toEqual(["2", "4", "9"]);
+  });
+
+  it("gives focus back to the bar's button while the bar stays", () => {
+    // A priority change: the rows stay, and so does the bar.
+    expect(barFocusAfterChange({ kept: "2", barShown: true, listed: ORDER, changed })).toBe(
+      "button",
+    );
+    // No change was made (Escape): Base UI's choice.
+    expect(barFocusAfterChange({ kept: null, barShown: false, listed: [], changed })).toBe(
+      "button",
+    );
+  });
+
+  it("gives focus to the kept row when the change takes the bar away", () => {
+    // A move to Backlog in the Active view: every changed row leaves, and the bar goes.
+    expect(
+      barFocusAfterChange({ kept: "2", barShown: true, listed: ["1", "3", "5"], changed }),
+    ).toBe("row");
+    expect(barFocusAfterChange({ kept: "2", barShown: false, listed: ORDER, changed })).toBe("row");
   });
 });

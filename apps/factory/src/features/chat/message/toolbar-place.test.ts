@@ -3,11 +3,37 @@ import { describe, expect, it } from "vitest";
 import {
   chooseToolbarPlace,
   CLEAR_CONTROLS,
+  fitOnNameLine,
+  FULL_TOOLBAR,
+  nameLineTip,
+  type NameLineRoom,
+  placeRow,
   rowTooltipSide,
   MAX_DROP_PX,
   roomAfterScroll,
   type ToolbarMeasure,
+  toolbarShape,
+  type ToolbarWidths,
 } from "./toolbar-place";
+
+/**
+ * The thread panel at 1280 by 900, from the sm breakpoint: the whole toolbar in a thread is three
+ * quick reactions, Add reaction, Copy link and More actions, 24px buttons 2px apart in a 2px
+ * padding and a 1px border, 160px wide, 8px from the row's end at 1254px: it begins at 1086px.
+ */
+const panel: ToolbarWidths = { rowEnd: 1254, width: 160, reaction: 26, reactions: 3 };
+
+/** An opening post's name line in that panel, from 963px to `end`. */
+function nameLine(end: number): NameLineRoom {
+  return {
+    band: { top: 4, bottom: 24 },
+    tipTop: 7,
+    start: 963,
+    end,
+    toolbarLeft: 1086,
+    fit: fitOnNameLine(panel, end),
+  };
+}
 
 describe("where the hover toolbar floats", () => {
   const room = {
@@ -58,6 +84,84 @@ describe("where the hover toolbar floats", () => {
     expect(chooseToolbarPlace({ ...room, toolbarHeight: 34, rowTop: 136, edge: 100 })).toBe(
       "above",
     );
+  });
+
+  it("fits the opening post's toolbar beside its name line: closer to the end, then shorter", () => {
+    // Thread 164: the time ends where the whole toolbar begins.
+    expect(fitOnNameLine(panel, 1086)).toEqual({ end: 8, drop: 0, left: 1086 });
+    // Thread 140: the time ends at 1094px, 8px under the whole toolbar. It moves to the row's
+    // end and fits whole.
+    expect(fitOnNameLine(panel, 1094)).toEqual({ end: 0, drop: 0, left: 1094 });
+    // Partway: it keeps what it can of its gap.
+    expect(fitOnNameLine(panel, 1090)).toEqual({ end: 4, drop: 0, left: 1090 });
+    // A longer name, a two-digit hour or "(edited)": one or two quick reactions less.
+    expect(fitOnNameLine(panel, 1110)).toEqual({ end: 8, drop: 1, left: 1112 });
+    expect(fitOnNameLine(panel, 1130)).toEqual({ end: 8, drop: 2, left: 1138 });
+    // Even with no quick reactions it would cover the time: none fits.
+    expect(fitOnNameLine(panel, 1180)).toBeNull();
+    // A viewer who cannot react has no quick reactions to leave out.
+    expect(fitOnNameLine({ ...panel, width: 82, reactions: 0 }, 1180)).toBeNull();
+    expect(fitOnNameLine({ ...panel, width: 82, reactions: 0 }, 1160)).toEqual({
+      end: 8,
+      drop: 0,
+      left: 1164,
+    });
+  });
+
+  it("keeps the opening post's toolbar on its name line's empty right side while the name line shows", () => {
+    // Thread 164 at 1280 by 900: the list's top at 63px; the name line 4-24px down the post, the
+    // first text line from 25px.
+    const post = { ...room, rowHeight: 68, edge: 63, first: true, header: nameLine(1086) };
+    expect(chooseToolbarPlace({ ...post, rowTop: 95 })).toBe("above");
+    // Scrolled 20px: at the top right of what shows, whole, its bottom above the first text line.
+    expect(chooseToolbarPlace({ ...post, rowTop: 75 })).toBe(-10);
+    // Scrolled 30px and 40px: its bottom stays on the name line's bottom, never over the text,
+    // and the list's top edge cuts off the rest.
+    expect(chooseToolbarPlace({ ...post, rowTop: 65 })).toBe(-6);
+    expect(chooseToolbarPlace({ ...post, rowTop: 55 })).toBe(-6);
+    // Half of it shows (15px), with 15px of the name line.
+    expect(chooseToolbarPlace({ ...post, rowTop: 54 })).toBe(-6);
+    // Less than half: a strip too thin to click, over a name line cut off too. Out of sight.
+    expect(chooseToolbarPlace({ ...post, rowTop: 53 })).toBe("hidden");
+    expect(chooseToolbarPlace({ ...post, rowTop: 41 })).toBe("hidden");
+    expect(chooseToolbarPlace({ ...post, rowTop: 10 })).toBe("hidden");
+  });
+
+  it("keeps thread 140's toolbar in sight from 20px to 30px of scroll, at the row's end", () => {
+    // Thread 140 at 1280: the time ends at 1094px, under the whole toolbar's span.
+    const header = nameLine(1094);
+    const post = { ...room, rowHeight: 68, edge: 63, first: true, header };
+    for (const rowTop of [75, 70, 65]) {
+      const placed = placeRow({ ...post, rowTop });
+      expect(typeof placed.place).toBe("number");
+      expect(placed.shape).toEqual({ end: 0, drop: 0 });
+    }
+    // Above the post it is whole, at its usual place.
+    expect(placeRow({ ...post, rowTop: 95 }).shape).toEqual(FULL_TOOLBAR);
+    // A name line too long for any toolbar beside it: above the name line while half shows.
+    const long = { ...post, header: nameLine(1180) };
+    expect(chooseToolbarPlace({ ...long, rowTop: 76 })).toBe("above");
+    expect(chooseToolbarPlace({ ...long, rowTop: 75 })).toBe("hidden");
+    expect(toolbarShape("above", long)).toEqual(FULL_TOOLBAR);
+    // Other rows are always whole.
+    expect(toolbarShape(-10, { header, first: false })).toEqual(FULL_TOOLBAR);
+  });
+
+  it("keeps the opening post's fitted toolbar in sight and beside its name line while held", () => {
+    const post = {
+      ...room,
+      rowHeight: 68,
+      edge: 63,
+      first: true,
+      header: nameLine(1094),
+      // Under the whole toolbar's span, but not under the fitted one's.
+      nameLine: { top: 4, bottom: 24 },
+      held: true,
+    };
+    expect(placeRow({ ...post, rowTop: 40 })).toMatchObject({
+      place: 25,
+      shape: { end: 0, drop: 0 },
+    });
   });
 
   it("keeps the opening post's toolbar on the post's top edge, never over its name line or text", () => {
@@ -198,5 +302,75 @@ describe("where the hover toolbar floats", () => {
     expect(rowTooltipSide(-25)).toBe("bottom");
     // Moved down past the name line: above it.
     expect(rowTooltipSide(26)).toBe("top");
+  });
+
+  describe("the name line's tooltips", () => {
+    // A reply in the thread panel at 1280, 200px down the window: the name line 963-1086px, the
+    // time 7px down the row, the toolbar 30px tall.
+    const header: NameLineRoom = {
+      band: { top: 4, bottom: 24 },
+      tipTop: 7,
+      start: 963,
+      end: 1086,
+      toolbarLeft: 1200,
+      fit: null,
+    };
+    const tip = (place: Parameters<typeof nameLineTip>[0], over: Partial<NameLineRoom> = {}) =>
+      nameLineTip(place, { header: { ...header, ...over }, toolbarHeight: 30, rowTop: 200 });
+
+    it("open above the time, ending at the name line's end, when that is clear of the toolbar", () => {
+      expect(tip("above")).toEqual({ side: "top", align: "end" });
+      // A toolbar moved down past the name line, or out of sight, is not in the way above.
+      expect(tip(26, { toolbarLeft: 1086 })).toEqual({ side: "top", align: "end" });
+      expect(tip("hidden", { toolbarLeft: 1000 })).toEqual({ side: "top", align: "end" });
+    });
+
+    it("end where the toolbar begins, never over the row's own name", () => {
+      // The time ends where the toolbar begins (1086px): the tooltip above ends there too, beside
+      // the toolbar, not over it nor over the author's name to the left.
+      expect(tip("above", { toolbarLeft: 1086 })).toEqual({ side: "top", align: "end" });
+      expect(tip(-10, { toolbarLeft: 1086 })).toEqual({ side: "top", align: "end" });
+    });
+
+    it("open above the toolbar when one above the time would cover it, where the window has room", () => {
+      // The time runs under a toolbar level with it: lifted 2px above the toolbar's top.
+      expect(tip(-10, { end: 1100, toolbarLeft: 1086 })).toEqual({
+        side: "top",
+        align: "end",
+        sideOffset: 19,
+      });
+      // A row near the window's top: lifted, it would not fit, and Base UI would turn it onto
+      // the text. Beside the time, on the name's side, instead.
+      expect(
+        nameLineTip(-10, {
+          header: { ...header, end: 1100, toolbarLeft: 1086 },
+          toolbarHeight: 30,
+          rowTop: 20,
+        }),
+      ).toEqual({ side: "left", align: "end" });
+    });
+
+    it("open above the toolbar on a phone, where there is no room beside the time", () => {
+      // 375px wide: the name line 67-190px, the toolbar 34px tall from 157px.
+      const phone = { ...header, start: 67, end: 190, toolbarLeft: 157 };
+      // The toolbar's top is 32px above the row's: the tooltip ends 2px above it.
+      expect(nameLineTip("above", { header: phone, toolbarHeight: 34, rowTop: 200 })).toEqual({
+        side: "top",
+        align: "end",
+        sideOffset: 41,
+      });
+      // Just under the panel's header, with no room above the toolbar nor beside the time: above
+      // the time, never turned below it onto the text.
+      expect(nameLineTip("above", { header: phone, toolbarHeight: 34, rowTop: 60 })).toEqual({
+        side: "top",
+        align: "end",
+      });
+    });
+
+    it("go by the opening post's fitted toolbar on its name line", () => {
+      // Thread 140: the toolbar moved to the row's end begins where the time ends (1094px).
+      const post = { header: nameLine(1094), toolbarHeight: 30, rowTop: 60, first: true };
+      expect(nameLineTip(-10, post)).toEqual({ side: "top", align: "end" });
+    });
   });
 });

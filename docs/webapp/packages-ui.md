@@ -69,6 +69,12 @@ behind its line numbers is solid and paints the block's colour over the row's (`
 over what lies under the row (`--code-block-under` in `chat.css`): the page's grain by default,
 the page colour alone in the thread panel and the description history window, which have no
 grain.
+A code block's Copy tells screen readers it worked: `RichMarkdown` keeps a polite status line
+(`role="status"`) after text with code, which says "Copied" for 2 seconds after each copy.
+Streamdown's own "Copied" region appears together with its text, and screen readers do not read
+a region that appears that way. `chat.css` hides that region, so a screen reader that does read
+it never says "Copied" twice. `markdown-copy.test.tsx` clicks Copy in a DOM (jsdom) and checks
+that the status line says "Copied", so a Streamdown upgrade that drops `onCopy` fails a test.
 `scroll-region.ts` makes a code block that scrolls sideways reachable by keyboard: while its lines
 are wider than the block, the element that scrolls gets `tabindex="0"`, the region role and a name
 such as "Code, ts", and it loses them once the lines fit. Where two texts show side by side

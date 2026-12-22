@@ -10,7 +10,7 @@ import { withAccess, personCaller } from "./lib/caller";
 import { BoardError } from "./lib/errors";
 import { sha256Hex } from "./lib/hash";
 import { READS_EPOCH_MS } from "./lib/readState";
-import { searchMessages } from "./lib/search";
+import { SEARCH_COUNT_CAP, searchMessages } from "./lib/search";
 import { addBoard, addPerson, newTest, type Test } from "./test/setup";
 import type { Person } from "./db/rows";
 
@@ -177,6 +177,51 @@ test("next pages exactly across equal ranks, with no repeats or gaps", async () 
   const all = await asAna(t, { q: "quokka", limit: 8 });
   expect(all.results).toHaveLength(8);
   expect(all.next).toBeNull();
+});
+
+test("searchWithTotal counts every hit the reader may see, past the page's limit", async () => {
+  const { toan, ana } = await setup();
+  for (let i = 0; i < 5; i++) await thread(toan, `wombat note ${i}`);
+  await toan.mutation(api.board.createChannel, { board, path: "hidden", visibility: "private" });
+  await thread(toan, "wombat secret", { channel: "hidden" });
+  const page = await ana.query(api.board.searchWithTotal, { board, q: "wombat", limit: 2 });
+  expect(page.results).toHaveLength(2);
+  expect(page.total).toBe(5);
+  // Toan, who is in the private channel, counts its hit too.
+  expect((await toan.query(api.board.searchWithTotal, { board, q: "wombat" })).total).toBe(6);
+  expect(await ana.query(api.board.searchWithTotal, { board, q: "   " })).toEqual({
+    results: [],
+    total: 0,
+    totalCapped: false,
+  });
+  // The plain search and the HTTP API's answer keep their shapes, with no total.
+  expect(await ana.query(api.board.search, { board, q: "wombat", limit: 2 })).toHaveLength(2);
+});
+
+test("the count runs from the cursor on, and stops past SEARCH_COUNT_CAP", async () => {
+  const { t, toan } = await setup();
+  for (let i = 0; i < 5; i++) await thread(toan, `wombat note ${i}`);
+  const first = await asAna(t, { q: "wombat", limit: 2, count: true });
+  expect(first).toMatchObject({ total: 5, totalCapped: false });
+  const second = await asAna(t, { q: "wombat", limit: 2, next: first.next!, count: true });
+  expect(second.results).toHaveLength(2);
+  expect(second).toMatchObject({ total: 3, totalCapped: false });
+
+  // Copies of one thread's root, written straight to the table: more hits than the count reads.
+  const root = Number(await thread(toan, "numbat census"));
+  await t.run(async (db) => {
+    await db.exec(sql`insert into messages (board_id, n, channel, re, reply_to, title, text, author,
+        labels, reactions, mentions, created_at, edited_at, deleted, deleted_by, revision, version,
+        reply_count, last_reply_n, last_post_n, last_activity_at, is_task, reply_actors)
+      select board_id, n + 100000 + g, channel, re, reply_to, title, text, author, labels,
+        reactions, mentions, created_at, edited_at, deleted, deleted_by, revision, version,
+        reply_count, last_reply_n, n + 100000 + g, last_activity_at, is_task, reply_actors
+      from messages, generate_series(1, ${SEARCH_COUNT_CAP + 4}) as g
+      where n = ${root}`);
+  });
+  const many = await asAna(t, { q: "numbat", count: true });
+  expect(many.results).toHaveLength(20);
+  expect(many).toMatchObject({ total: SEARCH_COUNT_CAP, totalCapped: true });
 });
 
 test("open work comes first: a done or canceled task never pushes an open match off a page", async () => {

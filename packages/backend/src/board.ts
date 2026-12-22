@@ -250,6 +250,20 @@ export const search = viewerQuery({
   handler: async (ctx, a) => (await ops.search(ctx, a)).results,
 });
 
+/**
+ * The search, with how many messages match in all (the quick switcher's "20 of 57 shown"): one
+ * page of hits and the total, counted up to 1,000 (lib/search.ts SEARCH_COUNT_CAP); `totalCapped`
+ * says more match.
+ */
+export const searchWithTotal = viewerQuery({
+  args: args.search,
+  returns: returns.searchWithTotal,
+  handler: async (ctx, a) => {
+    const { results, total, totalCapped } = await ops.search(ctx, a, { count: true });
+    return { results, total: total ?? results.length, totalCapped: totalCapped ?? false };
+  },
+});
+
 /** People, then agents, then services to @mention or pick, each sorted by name. */
 export const mentionables = viewerQuery({
   args: args.mentionables,

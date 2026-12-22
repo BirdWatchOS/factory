@@ -21,7 +21,12 @@ import { threadSearch } from "~/lib/navigation";
 
 import { MessageMenu, QUICK_REACTIONS } from "./message-menu";
 import { useTimelineActions } from "./timeline-actions";
-import type { ToolbarPlace } from "./toolbar-place";
+import {
+  FULL_TOOLBAR,
+  TOOLBAR_END_PX,
+  type ToolbarPlace,
+  type ToolbarShape,
+} from "./toolbar-place";
 
 /** The class for the named place (toolbar-place.ts); a number is a pixel offset from the row's top. */
 export const TOOLBAR_PLACE_CLASS: Record<Exclude<ToolbarPlace, number>, string> = {
@@ -35,12 +40,18 @@ const MORE_TIP = { render: () => "More actions", contentKey: "more-actions" } as
 export function MessageToolbar({
   message,
   place = "above",
+  shape = FULL_TOOLBAR,
   onPopupChange,
   onMarkedUnread,
   ref,
 }: {
   message: MessageView;
   place?: ToolbarPlace;
+  /**
+   * Its gap from the row's end and the quick reactions it leaves out: fewer only beside an
+   * opening post's name line (toolbar-place.ts fitOnNameLine).
+   */
+  shape?: ToolbarShape;
   /** Whether one of the toolbar's popups is open, so the row keeps it mounted. */
   onPopupChange: (open: boolean) => void;
   /** "Mark unread from here" was chosen: where focus goes when the menu closes. */
@@ -56,6 +67,7 @@ export function MessageToolbar({
   const moreTip = useSharedTooltip(MORE_TIP);
   const canReact = actions.canReact(message);
   const showReply = actions.kind === "channel" && message.re === null;
+  const quick = canReact ? QUICK_REACTIONS.slice(0, QUICK_REACTIONS.length - shape.drop) : [];
 
   const changePicker = (open: boolean) => {
     setPickerOpen(open);
@@ -73,32 +85,37 @@ export function MessageToolbar({
         "dropdown-glass absolute end-2 z-10 flex items-center gap-0.5 rounded-lg p-0.5 shadow-sm pointer-coarse:hidden",
         typeof place === "number" ? null : TOOLBAR_PLACE_CLASS[place],
       )}
+      // How many quick reactions the whole toolbar has and how many it leaves out, so the row
+      // measures its whole width whatever shape it shows (toolbar-place.ts).
+      data-reactions={canReact ? QUICK_REACTIONS.length : 0}
+      data-reactions-left-out={canReact ? shape.drop : 0}
       ref={ref}
       role="toolbar"
-      style={typeof place === "number" ? { top: place } : undefined}
+      style={{
+        ...(typeof place === "number" ? { top: place } : {}),
+        ...(shape.end === TOOLBAR_END_PX ? {} : { insetInlineEnd: shape.end }),
+      }}
     >
-      {canReact
-        ? QUICK_REACTIONS.map((quick) => (
-            <SharedTooltipTrigger
-              key={quick.emoji}
-              label={`React with ${quick.label}`}
-              render={
-                <Button
-                  aria-label={`React with ${quick.label}`}
-                  aria-pressed={actions.reacted(message, quick.emoji)}
-                  onClick={() => actions.react(message, quick.emoji)}
-                  size="icon-xs"
-                  type="button"
-                  variant="ghost-muted"
-                />
-              }
-            >
-              <span aria-hidden="true" className="font-emoji text-sm leading-none">
-                {quick.emoji}
-              </span>
-            </SharedTooltipTrigger>
-          ))
-        : null}
+      {quick.map((reaction) => (
+        <SharedTooltipTrigger
+          key={reaction.emoji}
+          label={`React with ${reaction.label}`}
+          render={
+            <Button
+              aria-label={`React with ${reaction.label}`}
+              aria-pressed={actions.reacted(message, reaction.emoji)}
+              onClick={() => actions.react(message, reaction.emoji)}
+              size="icon-xs"
+              type="button"
+              variant="ghost-muted"
+            />
+          }
+        >
+          <span aria-hidden="true" className="font-emoji text-sm leading-none">
+            {reaction.emoji}
+          </span>
+        </SharedTooltipTrigger>
+      ))}
       {canReact ? (
         <EmojiPicker
           align="end"
