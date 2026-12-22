@@ -1,9 +1,9 @@
 // Where a row's hover toolbar floats, as in Slack: above the row when it fits there, otherwise at
 // the row's top right, always whole inside the list's visible area (under the thread's context
 // strip) and never over the row's own name line and time, nor over the small controls of its
-// text (a code block's Download and Copy) when it can move a short way past them. The row
-// measures when the toolbar mounts, before paint; while the toolbar shows, a scroll of the list
-// moves it on from the scroll offset alone, with no layout read.
+// text and files (a code block's Download and Copy, an image's Copy link) when it can move a
+// short way past them. The row measures when the toolbar mounts, before paint; while the toolbar
+// shows, a scroll of the list moves it on from the scroll offset alone, with no layout read.
 
 /**
  * Where the toolbar floats, at the row's top right:
@@ -27,21 +27,27 @@ const GAP_PX = 2;
  */
 export const MAX_DROP_PX = 64;
 /**
- * Where the first row of a list floats it until it is measured: 12px above the row's top, on the
- * list's top padding.
+ * The room the row that starts a list (a thread's opening post) leaves above itself, on top of
+ * the list's 12px top padding (thread-view.tsx), so its hover toolbar rises above it there as on
+ * any other row and never covers its name line, time or text: the toolbar is 34px tall on phones
+ * and 30px from the sm breakpoint, 2px of it over the row, and 4px stay clear under the list's
+ * top edge.
  */
-export const FIRST_ROW_PLACE = -12;
+export const FIRST_ROW_ROOM_CLASS = "mt-6 sm:mt-5";
+
 /**
- * The small controls inside a message's text that the toolbar keeps clear of: a code block's or
- * a diagram's buttons, and a table's Copy. Images, file cards and their hover actions are not
- * among them: they are large, or hidden until hovered.
+ * The small controls inside a message that the toolbar keeps clear of: a code block's or a
+ * diagram's buttons, a table's Copy, and the hover actions of an image or file card (Download,
+ * Open, Copy link to message). Those show only while the attachment is hovered, but they are laid
+ * out all the time, so they are measured as if shown: the pointer on the image shows them.
  */
-const CLEAR_CONTROLS = [
+export const CLEAR_CONTROLS = [
   '[data-streamdown="code-block-actions"]',
   '[data-streamdown="mermaid-block-actions"]',
   '[data-streamdown="table-controls"]',
+  "[data-attachment-actions]",
 ]
-  .map((area) => `${area} :is(button, [role="button"])`)
+  .map((area) => `${area} :is(button, a, [role="button"])`)
   .join(", ");
 
 /** A band of the row, in pixels from its top, that the toolbar must not cover. */
@@ -59,7 +65,9 @@ export interface ToolbarRoom {
   edge: number;
   /** The lowest point on screen the toolbar may reach: the list's bottom. */
   bottom: number;
-  /** The row's name line and small controls under the toolbar's span, from the row's top. */
+  /** The row's name line (its name and time) when it runs under the toolbar's span. */
+  nameLine: Band | null;
+  /** The row's small controls under the toolbar's span, from the row's top. */
   keepClear: Band[];
   /** The next row's name line under the toolbar's span, from this row's top, if it has one. */
   nextHeader: Band | null;
@@ -67,13 +75,18 @@ export interface ToolbarRoom {
   held: boolean;
 }
 
-/** The highest place that keeps the whole toolbar in sight and clear of what it must not cover. */
+/**
+ * The highest place that keeps the whole toolbar in sight and clear of what it must not cover.
+ * The name line comes first: when the toolbar cannot also clear the small controls within a short
+ * drop, it still clears the name and time, and covers a control instead.
+ */
 export function chooseToolbarPlace({
   rowTop,
   rowHeight,
   toolbarHeight,
   edge,
   bottom,
+  nameLine,
   keepClear,
   nextHeader,
   held,
@@ -85,18 +98,22 @@ export function chooseToolbarPlace({
     const coversNext = nextHeader !== null && highest + toolbarHeight > nextHeader.top - GAP_PX;
     return coversNext && !held ? "hidden" : highest;
   }
-  let top = highest;
-  for (const band of [...keepClear].sort((a, b) => a.top - b.top)) {
-    if (top < band.bottom + GAP_PX && top + toolbarHeight > band.top - GAP_PX) {
-      top = band.bottom + GAP_PX;
+  const clearOf = (bands: Band[]): number | null => {
+    let top = highest;
+    for (const band of [...bands].sort((a, b) => a.top - b.top)) {
+      if (top < band.bottom + GAP_PX && top + toolbarHeight > band.top - GAP_PX) {
+        top = band.bottom + GAP_PX;
+      }
     }
-  }
-  // Too far from the row's top, out of sight, or over the next row's name line: the highest
-  // place it is, even over what it should keep clear of.
-  if (top - highest > MAX_DROP_PX) return highest;
-  if (rowTop + top + toolbarHeight > bottom) return highest;
-  if (nextHeader !== null && top + toolbarHeight > nextHeader.top - GAP_PX) return highest;
-  return top;
+    // Too far from the row's top, out of sight, or over the next row's name line.
+    if (top - highest > MAX_DROP_PX) return null;
+    if (rowTop + top + toolbarHeight > bottom) return null;
+    if (nextHeader !== null && top + toolbarHeight > nextHeader.top - GAP_PX) return null;
+    return top;
+  };
+  const name = nameLine === null ? [] : [nameLine];
+  // Past that, the highest place it is, even over what it should keep clear of.
+  return clearOf([...name, ...keepClear]) ?? clearOf(name) ?? highest;
 }
 
 export interface ToolbarMeasure {
@@ -167,8 +184,6 @@ export function measureToolbarPlace(row: HTMLElement): ToolbarMeasure | null {
   const list = port.getBoundingClientRect();
   const style = getComputedStyle(port);
   const keepClear: Band[] = [];
-  const header = headerBand(row.querySelector<HTMLElement>("[data-row-header]"), span, box.top);
-  if (header) keepClear.push(header);
   for (const control of row.querySelectorAll<HTMLElement>(CLEAR_CONTROLS)) {
     const rect = control.getBoundingClientRect();
     if (rect.height > 0 && overlapsAcross(rect, span)) {
@@ -188,6 +203,7 @@ export function measureToolbarPlace(row: HTMLElement): ToolbarMeasure | null {
       toolbarHeight: toolbar.offsetHeight,
       edge: list.top + (Number.parseFloat(style.scrollPaddingTop) || 0),
       bottom: list.bottom - (Number.parseFloat(style.scrollPaddingBottom) || 0),
+      nameLine: headerBand(row.querySelector<HTMLElement>("[data-row-header]"), span, box.top),
       keepClear,
       nextHeader,
       held: toolbarHeld(toolbar),

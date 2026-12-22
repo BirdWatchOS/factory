@@ -197,6 +197,16 @@ codes together. See [09](../design/09-webapp.md#timeline-items).
 The owned Message Scroller styles `@shadcn/react/message-scroller`. The package is 0.x and
 uses an exact pin.
 
+On each scroll event the scroller reads the box of every item, then of each item from the top
+until one shows: some 950 reads per event in the middle of 600 replies. What it learns there
+changes only near the list's ends. So the thread's list passes it a scroll event only near an end,
+when its start or end state changes, while its spacer shows or while a popup or an anchored toast
+is open, and one more 120 ms after the last one it held back
+(`features/chat/thread/scroll-gate.ts`). On a static page with the real scroller and 600 plain
+items in headless Chrome (measured 2026-12-22), a scroll event took 5-8 ms at the median without the
+gate and 0.1 ms with it. The scroller's animation frame callback, which reads the list's box to
+work out the items on screen, runs as before.
+
 ## Legend List or Message Scroller
 
 **Proposed.** `@legendapp/list` (what T3 uses) is the default

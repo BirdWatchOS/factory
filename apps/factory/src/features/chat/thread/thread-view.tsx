@@ -116,6 +116,7 @@ import {
   watchEdges,
 } from "./thread-pages-model";
 import { PanelScrollPill } from "./panel-scroll-pill";
+import { gateScrollerSync } from "./scroll-gate";
 import { UnreadAboveBar } from "./unread-above-bar";
 import { type ThreadPages, useThreadPages } from "./use-thread-pages";
 
@@ -182,7 +183,6 @@ function PageRetryRow({ side, onRetry }: { side: "older" | "newer"; onRetry: () 
  */
 const ReplyItem = memo(function ReplyItem({
   className,
-  first,
   flash,
   grouped,
   message,
@@ -191,8 +191,6 @@ const ReplyItem = memo(function ReplyItem({
   unread,
 }: {
   className: string;
-  /** The list's first item: nothing above it for the hover toolbar to rise over. */
-  first: boolean;
   flash: boolean;
   grouped: boolean;
   message: MessageView;
@@ -207,13 +205,7 @@ const ReplyItem = memo(function ReplyItem({
           <UnreadDivider />
         </div>
       ) : null}
-      <MessageRow
-        first={first && !unread}
-        flash={flash}
-        grouped={grouped}
-        message={message}
-        tabStop={tabStop}
-      />
+      <MessageRow flash={flash} grouped={grouped} message={message} tabStop={tabStop} />
     </MessageScrollerItem>
   );
 });
@@ -914,10 +906,20 @@ function ThreadBody({
     if (load === "older") loadOlder();
     else if (load === "newer") loadNewer();
   };
-  const onListScroll = (port: HTMLElement) => {
+  const onListScroll = useStableCallback((port: HTMLElement) => {
     onScrolledChange(port.scrollTop > 0);
     if (!anchorArmed) checkEdges(port, false);
-  };
+  });
+  // The scroller hears only the scroll events that can change what it tracks (scroll-gate.ts);
+  // this list hears them all.
+  useEffect(() => {
+    const port = viewport.current;
+    if (!port) return;
+    return gateScrollerSync(port, {
+      threshold: PANEL_END_PADDING_PX,
+      onScroll: () => onListScroll(port),
+    });
+  }, [onListScroll]);
   // Room came back (the loading page landed): an approach still waiting loads its page now.
   const settleEdges = useStableCallback(() => {
     const port = viewport.current;
@@ -1141,7 +1143,6 @@ function ThreadBody({
               WebkitMaskImage: scrollMask,
               animation: "none",
             }}
-            onScroll={(event) => onListScroll(event.currentTarget)}
             // KeepOnPrepend holds the screen still when older replies land.
             preserveScrollOnPrepend={false}
             ref={viewport}
@@ -1274,7 +1275,6 @@ function ThreadBody({
                               : "pt-0.5"
                             : !row.unread && index > 0 && "pt-3",
                         )}
-                        first={index === 0 && !showOpening && !failedOlder}
                         flash={flashKey === row.key}
                         grouped={grouped}
                         key={row.key}

@@ -216,9 +216,13 @@ const personItem = (person: Mentionable): SwitcherItem => ({
   value: `person:${person.actor}`,
   person,
 });
+/**
+ * A message that matches, in its thread or task: each match is its own row, as in Slack, so a
+ * thread with several matching replies shows each of them, best match first.
+ */
 const rootItem = (result: SearchResult): SwitcherItem => ({
   kind: "root",
-  value: `root:${result.root}`,
+  value: `root:${result.root}:${result.id}`,
   result,
 });
 /** "Message Maya": opens your conversation with Maya, or New message with her filled in. */
@@ -237,8 +241,9 @@ const directItem = (result: SearchResult): SwitcherItem => ({
 /**
  * The groups for a query. Empty: recent roots, channels with a mention, the other channels in sidebar order,
  * pages and actions. Typed: the thread for "#12", then matching channels, people and agents, pages,
- * threads and tasks (from the server) and actions. A page or action named exactly what was typed
- * moves to the front, unless a channel path, a person's handle or an agent profile equals it too.
+ * the matching messages in threads and tasks (from the server, each its own row, so a thread can
+ * show several) and actions. A page or action named exactly what was typed moves to the front,
+ * unless a channel path, a person's handle or an agent profile equals it too.
  * While tasks are selected, their actions come first ("3 selected"); while a task you may
  * change is open, its actions come next ("Task #12"). Empty groups are left out.
  */
@@ -327,15 +332,8 @@ export function buildSwitcherGroups({
       .map(personItem),
   );
   add("pages", "Go to", matchSorter([...SWITCHER_PAGES], text, { keys: ["label"] }).map(pageItem));
-  const seen = new Set<string>();
-  const roots = messages.filter((result) => {
-    if (result.kind === "direct") return false;
-    if (seen.has(result.root)) return false;
-    seen.add(result.root);
-    return true;
-  });
-  add("threads", "Threads", roots.filter((result) => result.kind === "thread").map(rootItem));
-  add("tasks", "Tasks", roots.filter((result) => result.kind === "task").map(rootItem));
+  add("threads", "Threads", messages.filter((result) => result.kind === "thread").map(rootItem));
+  add("tasks", "Tasks", messages.filter((result) => result.kind === "task").map(rootItem));
   // Direct messages: "Message <name>" for the people who match, by name or by the row's own
   // words ("Message T"), then your messages that do.
   add("direct", "Direct messages", [

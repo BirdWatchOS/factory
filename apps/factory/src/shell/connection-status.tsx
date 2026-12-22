@@ -54,14 +54,17 @@ export function ConnectionStatus() {
   );
 }
 
-/** The line under the top bar while offline or reconnecting. Screen readers hear ConnectionAnnouncer. */
+/**
+ * The line under the top bar while offline or reconnecting. It wraps onto a second line where it
+ * does not fit (a phone), so it always reads in full. Screen readers hear ConnectionAnnouncer.
+ */
 export function ConnectionBanner() {
   const status = useConnectionStatus();
   if (status === "connected") return null;
   return (
     <div
       aria-hidden
-      className="flex h-7 shrink-0 items-center justify-center gap-1.5 border-warning/24 border-b bg-warning/8 px-4 text-warning-foreground text-xs"
+      className="flex min-h-7 shrink-0 items-center justify-center gap-1.5 border-warning/24 border-b bg-warning/8 px-4 py-1.5 text-warning-foreground text-xs/4"
       data-connection-banner={status}
     >
       {status === "offline" ? (
@@ -69,7 +72,7 @@ export function ConnectionBanner() {
       ) : (
         <CloudOffIcon className="size-3.5 shrink-0" />
       )}
-      <span className="truncate">{connectionText(status).line}</span>
+      <span className="min-w-0 text-pretty">{connectionText(status).line}</span>
     </div>
   );
 }

@@ -26,7 +26,11 @@ defines the theme. In `apps/factory/src/styles/` three files do that:
   Dark mode uses `@custom-variant dark (&:is(.dark, .dark *));`. The root layout puts
   `src/lib/theme-script.ts` inline so the browser applies the theme before the first paint.
   `theme.css` also defines `light`, `any-hover` (hover-only actions on devices that also have
-  a mouse) and `wco` (a desktop window variant, kept so copied classes stay valid).
+  a mouse), `pointer-hover` (hovered by any pointer but a finger, `not (pointer: coarse)`: a
+  message row's hover color and what shows on its hover. It differs from `hover:` only in a
+  browser that reports no hover ability at all, such as a headless test browser, where `hover:`
+  never matches: there the row shows its color but the toolbar's buttons and links do not. A
+  desktop browser with a mouse shows both) and `wco` (a desktop window variant, kept so copied classes stay valid).
 - **Scan the package and the libraries** with `@source`: `packages/ui/src`, and Streamdown's
   and `@streamdown/code`'s `dist/` files (see [libraries.md](./libraries.md#streamdown-markdown)).
   The scan covers all of `packages/ui/src`. To exclude a file, add an `@source not` line.
@@ -137,25 +141,28 @@ Do not add `text-[Npx]` classes or force heights on copied components.
 
 ## Selectors that restyle the whole page
 
-Chrome restyles every child of a parent whose last child changes, with all they hold, when the
-stylesheet has a rule that tests an element's place from the end (`:last-child`, `:only-child`,
-`:last-of-type`, `:nth-last-child()`) on an element other than the one the rule styles, such as
-`.a > :last-child > .b`. A test of the styled element itself (`.a > :last-child`) is fine.
+**Proposed.** No structural pseudo-class (`:first-child`, `:last-child`, `:only-child`,
+`:nth-child()` and the other `:nth-*()`, `:first-of-type` and the other `:*-of-type`) before a
+combinator, in a selector that can match the app's high containers. Such a selector tests an
+element's place among its siblings on an element other than the one the rule styles, such as
+`.a > :last-child > .b`. Chrome then restyles a container and all it holds when its siblings
+change. A test of the styled element itself (`.a > :last-child`) is fine.
 
-- `styles/selectors.test.ts` builds `app.css` with Tailwind and fails on such a rule.
-- Three corner rules of the copied `ComposerBanner` are such rules. They match nothing in the app,
-  so `app.css` leaves them out with `@source not inline(...)`. That costs nothing.
-- On a test page with the app as the body's last child, opened as a file in headless Chrome,
-  adding a `<div>` to the body took 10-22 ms of style and layout with those rules and about 1 ms or less
-  without them. The real page never has the app last: Next.js keeps its inline `<script>` tags in
-  the body and adds `<next-route-announcer>` after them. With those added to the same test page,
-  adding a `<div>` took about 1 ms or less even with the rules.
+The app's root is the body's last child, so an element added to the body (a tooltip, a menu, a
+toast) changes the root's siblings. On dev, on a 600-reply thread, adding a `<div>` to the body
+costs 0.2 ms of style work. With any one of the three corner rules of the copied `ComposerBanner`
+that `app.css` leaves out, it costs 108-143 ms, and long scrolls drop frames each time a tooltip
+opens or closes. With one empty element after the app, it costs 0.1 ms even with the rule.
 
-**Open.** On dev, on a 600-reply thread, adding a tooltip (or a plain `<div>`) to the body costs
-about 50 ms of style work, and long scrolls drop frames when a tooltip opens or closes. The cause
-is still unknown; the three rules above are not it. Finding it needs a copy of the real page
-(`document.documentElement.outerHTML`, with the body's children in their real order) opened with
-the built CSS, then the CSS cut in halves until the cost goes.
+- `app.css` leaves those three rules out with `@source not inline(...)`. They match nothing in the
+  app, so that costs nothing.
+- `styles/selectors.test.ts` builds `app.css` with Tailwind and fails on a selector of that shape,
+  unless its list of selectors checked to match only low in the page names it, with the reason.
+- That list holds two more corner rules of `ComposerBanner`. Their `:first-child` tests only a
+  banner row and the banner's own first child. On a 21,700-element test page with the built CSS
+  and the app as the body's last child, opened as a file in headless Chrome, adding an element at
+  the body's end or start, or at a list's start, costs the same with them as without (0-0.1 ms).
+  On the same page, one of the left-out rules makes adding at the body's end cost 15-39 ms.
 
 ## Chat text and the composer
 

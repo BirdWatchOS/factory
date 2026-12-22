@@ -218,18 +218,28 @@ describe("buildSwitcherGroups", () => {
     expect(groupIds("new")).toEqual(["actions"]);
   });
 
-  it("splits Threads and Tasks after pages and keeps the first hit per root", () => {
+  it("splits Threads and Tasks after pages and lists every matching message, in order", () => {
     const first = { ...result, rootTitle: "Task results" };
+    const reply = { ...result, id: "15" };
     const task = { ...result, kind: "task" as const, id: "36", root: "36", channel: null };
+    const taskReply = { ...task, id: "37" };
     const groups = buildSwitcherGroups({
       query: "tasks",
       channels: [],
       people: [],
-      messages: [first, { ...result, id: "15" }, task, { ...task, id: "37" }],
+      messages: [first, reply, task, taskReply],
     });
     expect(groups.map((group) => group.label)).toEqual(["Go to", "Threads", "Tasks"]);
-    expect(groups[1]?.items).toEqual([{ kind: "root", value: "root:12", result: first }]);
-    expect(groups[2]?.items).toEqual([{ kind: "root", value: "root:36", result: task }]);
+    // Two matches in thread 12 and two in task 36: each is a row of its own, as in Slack, so a
+    // specific reply can be found, not only its thread's best match.
+    expect(groups[1]?.items).toEqual([
+      { kind: "root", value: "root:12:14", result: first },
+      { kind: "root", value: "root:12:15", result: reply },
+    ]);
+    expect(groups[2]?.items).toEqual([
+      { kind: "root", value: "root:36:36", result: task },
+      { kind: "root", value: "root:36:37", result: taskReply },
+    ]);
   });
 
   it("offers Browse channels with the actions", () => {
@@ -276,7 +286,7 @@ describe("buildSwitcherGroups", () => {
     // A direct message is never listed as a thread.
     expect(
       groups.find((each) => each.value === "threads")?.items.map((item) => item.value),
-    ).toEqual(["root:12"]);
+    ).toEqual(["root:12:14"]);
   });
 
   it("finds Message <name> by the row's own words too", () => {

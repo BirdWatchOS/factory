@@ -121,6 +121,30 @@ test("a reply matches on its own text, and a deleted message never matches", asy
   ]);
 });
 
+test("each matching reply is a hit of its own, so one reply in a thread can be found", async () => {
+  const { toan, ana } = await setup();
+  const root = await thread(toan, "Filler thread");
+  const replies: string[] = [];
+  for (let i = 1; i <= 6; i++) {
+    const { message } = await ana.mutation(api.board.post, {
+      board,
+      re: root,
+      text: `filler ${i}\n\nsecond line ${i}`,
+    });
+    replies.push(message.id);
+  }
+  const q = (text: string) => ana.query(api.board.search, { board, q: text });
+  // Every match: the opening post first (its title matches), then the replies, newest first
+  // among equal ranks, each naming its thread.
+  const all = await q("filler*");
+  expect(ids(all)).toEqual([root, ...replies.toReversed()]);
+  expect(all.every((hit) => hit.root === root && hit.rootTitle === "Filler thread")).toBe(true);
+  // A word that only one reply has finds that reply alone (the web app sends a one-digit last
+  // word whole: features/search/queries.ts).
+  expect(ids(await q("filler 2"))).toEqual([replies[1]]);
+  expect(ids(await q("second line 2"))).toEqual([replies[1]]);
+});
+
 test("a title match outranks a match in the text", async () => {
   const { toan, ana } = await setup();
   // A root's title defaults to its first line, so this one names its own.
