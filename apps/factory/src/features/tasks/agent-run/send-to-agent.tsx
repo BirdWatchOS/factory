@@ -216,13 +216,6 @@ function SendButton({
     },
     { enabled: header && shown, enableOnFormTags: true, enableOnContentEditable: true },
   );
-  if (!shown) return null;
-  const block = sendBlock(availability.data!);
-  const tooltip = block
-    ? block.text
-    : `Send to agent (${shortcutText(SEND_TO_AGENT_SHORTCUT.keys, mac)})`;
-  // Starts with the visible words, so a voice command "click Send to agent" finds it.
-  const label = `Send to agent: #${root.id}`;
   // At phone width the header's button is its icon alone, so it shares a line with Labels and
   // the task's number (task-header-controls.tsx); its aria-label still names it.
   const triggerProps = header
@@ -233,6 +226,31 @@ function SendButton({
         size: "icon-xs",
         variant: "ghost-muted",
       } as const);
+  // Until the server says whether task runs are on, the button's place is kept, unseen, where it
+  // would show: in a narrow panel it starts the header's second line, and the description below
+  // would move down when it came.
+  if (availability.isPending && sendShown(true, task, canPost)) {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn("invisible flex shrink-0", !header && "max-sm:hidden")}
+        data-send-placeholder=""
+        inert
+      >
+        <Button tabIndex={-1} type="button" {...triggerProps}>
+          <BotIcon aria-hidden="true" />
+          {header ? <span className="max-sm:hidden">Send to agent</span> : null}
+        </Button>
+      </span>
+    );
+  }
+  if (!shown) return null;
+  const block = sendBlock(availability.data!);
+  const tooltip = block
+    ? block.text
+    : `Send to agent (${shortcutText(SEND_TO_AGENT_SHORTCUT.keys, mac)})`;
+  // Starts with the visible words, so a voice command "click Send to agent" finds it.
+  const label = `Send to agent: #${root.id}`;
   const content = (
     <span className={header ? "contents" : "sr-only"}>
       <span className={cn("max-sm:hidden", block && "text-muted-foreground")}>Send to agent</span>

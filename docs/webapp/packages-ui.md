@@ -61,6 +61,10 @@ path), `PlainMarkdown` and `isPlainText` (the fast path for text with no Markdow
 that loads `@streamdown/code` on its first use, and waits offline. `code-block-frame.tsx` draws
 Streamdown's code block frame (the language row, Download and Copy, line numbers in the code's
 font) for the task description editor's code blocks, so they match the read-only view.
+`scroll-region.ts` makes a code block that scrolls sideways reachable by keyboard: while its lines
+are wider than the block, the element that scrolls gets `tabindex="0"`, the region role and a name
+such as "Code, ts", and it loses them once the lines fit. `RichMarkdown` marks Streamdown's code
+blocks this way after they are drawn, and the description editor marks its own code blocks.
 
 ## `src/components/app-modal.tsx`: ours
 
