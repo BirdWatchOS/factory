@@ -582,20 +582,30 @@ export function SendActionRow({
   const mac = useIsMac();
   const availability = useQuery(availabilityQuery()).data;
   const block = availability ? sendBlock(availability) : null;
+  // At phone width the reason has no room beside the label and the shortcut: it goes on a line of
+  // its own under the label, and wraps there.
   return (
     <>
       <BotIcon aria-hidden className="size-4" />
-      <span className={cn("truncate", block ? "shrink-0 text-muted-foreground" : "min-w-0 flex-1")}>
-        {label}
-      </span>
-      {block ? (
+      <span className="flex min-w-0 flex-1 items-center gap-2 max-sm:flex-col max-sm:items-start max-sm:gap-0.5">
         <span
-          className="min-w-0 flex-1 truncate text-right text-muted-foreground text-xs"
-          title={block.text}
+          className={cn(
+            "max-w-full truncate",
+            block ? "shrink-0 text-muted-foreground" : "min-w-0 flex-1",
+          )}
         >
-          {block.text}
+          {label}
         </span>
-      ) : null}
+        {block ? (
+          <span
+            className="min-w-0 flex-1 text-muted-foreground text-xs max-sm:text-pretty sm:truncate sm:text-right"
+            data-send-reason=""
+            title={block.text}
+          >
+            {block.text}
+          </span>
+        ) : null}
+      </span>
       {keys ? <CommandShortcut>{shortcutText(keys, mac)}</CommandShortcut> : null}
     </>
   );

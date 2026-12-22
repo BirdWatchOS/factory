@@ -60,6 +60,7 @@ import type { TaskRunMachine, TaskRunOptionsResponse } from "~/harness/api-types
 import type { MachineView } from "~/harness/machine-api-types";
 import { actorName, type MessageView } from "~/lib/board";
 import { Link } from "~/lib/router";
+import { useSession } from "~/lib/session";
 import { isOverlayOpen, SEND_TO_AGENT_SHORTCUT, shortcutText, useIsMac } from "~/shell/shortcuts";
 
 import { useMenuFocus } from "../menu-focus";
@@ -198,15 +199,23 @@ function SendButton({
   const phone = useMediaQuery("max-sm");
   const mac = useIsMac();
   const reasonId = useId();
-  const availability = useQuery({ ...availabilityQuery(), enabled: canPost });
-  const shown =
-    availability.data !== undefined && sendShown(availability.data.enabled, task, canPost);
+  // Whether the button comes at all is known at first paint: the deployment's switch arrives with
+  // the session, before the page draws. The availability (the person's machines, slower) only
+  // says whether it is disabled, so the header and the rows have their final size from the start.
+  const runsOn = useSession().taskRuns;
+  const comes = sendShown(runsOn, task, canPost);
+  const availability = useQuery({ ...availabilityQuery(), enabled: comes });
+  // The availability's own switch is the same setting, so it says off only in a deployment that
+  // changed it since the page loaded.
+  const shown = comes && availability.data?.enabled !== false;
+  // The menu can open once the button is drawn, not while its place is held.
+  const ready = shown && !availability.isPending;
   const header = place === "header";
   const key = taskTargetKey(header ? "panel" : "row", root.board, root.id);
   useEffect(() => {
-    if (!shown) return;
+    if (!ready) return;
     return registerSendMenu(key, () => setOpen(true));
-  }, [shown, key]);
+  }, [ready, key]);
   useHotkeys(
     SEND_TO_AGENT_SHORTCUT.hotkey,
     (event) => {
@@ -214,15 +223,8 @@ function SendButton({
       event.preventDefault();
       setOpen(true);
     },
-    { enabled: header && shown, enableOnFormTags: true, enableOnContentEditable: true },
+    { enabled: header && ready, enableOnFormTags: true, enableOnContentEditable: true },
   );
-  if (!shown) return null;
-  const block = sendBlock(availability.data!);
-  const tooltip = block
-    ? block.text
-    : `Send to agent (${shortcutText(SEND_TO_AGENT_SHORTCUT.keys, mac)})`;
-  // Starts with the visible words, so a voice command "click Send to agent" finds it.
-  const label = `Send to agent: #${root.id}`;
   // At phone width the header's button is its icon alone, so it shares a line with Labels and
   // the task's number (task-header-controls.tsx); its aria-label still names it.
   const triggerProps = header
@@ -233,6 +235,31 @@ function SendButton({
         size: "icon-xs",
         variant: "ghost-muted",
       } as const);
+  if (!shown) return null;
+  // Until the availability answers, the button's place is kept, unseen: in a narrow panel it
+  // starts the header's second line, and the description below would move when it came. If the
+  // availability cannot be read, the button shows without a reason; its menu asks again.
+  if (availability.isPending) {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn("invisible flex shrink-0", !header && "max-sm:hidden")}
+        data-send-placeholder=""
+        inert
+      >
+        <Button tabIndex={-1} type="button" {...triggerProps}>
+          <BotIcon aria-hidden="true" />
+          {header ? <span className="max-sm:hidden">Send to agent</span> : null}
+        </Button>
+      </span>
+    );
+  }
+  const block = availability.data ? sendBlock(availability.data) : null;
+  const tooltip = block
+    ? block.text
+    : `Send to agent (${shortcutText(SEND_TO_AGENT_SHORTCUT.keys, mac)})`;
+  // Starts with the visible words, so a voice command "click Send to agent" finds it.
+  const label = `Send to agent: #${root.id}`;
   const content = (
     <span className={header ? "contents" : "sr-only"}>
       <span className={cn("max-sm:hidden", block && "text-muted-foreground")}>Send to agent</span>
