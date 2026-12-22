@@ -86,11 +86,17 @@ import { nextTheme, themeLabel } from "./theme-choice";
 export function QuickSwitcher({
   open,
   initialQuery,
+  opening,
   onOpenChange,
 }: {
   open: boolean;
   /** Text already in the box when it opens. */
   initialQuery: string;
+  /**
+   * Which opening this is (switcher-state.ts): a new one starts the content afresh, even while
+   * the last one is still closing.
+   */
+  opening: number;
   onOpenChange: (open: boolean) => void;
 }) {
   // A task action that opens a menu waits until the switcher has finished closing, and the
@@ -114,6 +120,7 @@ export function QuickSwitcher({
       >
         <SwitcherContent
           initialQuery={initialQuery}
+          key={opening}
           onClose={(then) => {
             if (then) setAfterClose(() => then);
             onOpenChange(false);

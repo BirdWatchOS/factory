@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { MessageView } from "~/lib/board";
 
 import { MessageRow } from "./message-row";
-import { FIRST_ROW_ROOM_CLASS } from "./toolbar-place";
+import { FIRST_ROW_ATTRIBUTE, FIRST_ROW_ROOM_CLASS } from "./toolbar-place";
 
 const { names, actions } = vi.hoisted(() => {
   const names = new Map([["user:jonas", "Jonas Weber"]]);
@@ -169,5 +169,8 @@ describe("hovering a row", () => {
     const later = renderToStaticMarkup(<MessageRow message={message("user:jonas")} />);
     expect(first).toContain(FIRST_ROW_ROOM_CLASS);
     expect(later).not.toContain(FIRST_ROW_ROOM_CLASS);
+    // And says so, so its toolbar stays on its top edge.
+    expect(first).toContain(`${FIRST_ROW_ATTRIBUTE}=""`);
+    expect(later).not.toContain(FIRST_ROW_ATTRIBUTE);
   });
 });

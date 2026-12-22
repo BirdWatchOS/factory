@@ -23,8 +23,9 @@
 //   do not account for;
 // - a popup is open: Floating UI repositions an open tooltip, menu or anchored toast on its
 //   anchor's scrolling ancestors' scroll events. So none is held back while a popup's portal is
-//   in the body (popupOpen, below), or while an anchored toast (the "Copied" of a code block's
-//   Copy) shows: the toast portals are always mounted, before the app, so they count only then.
+//   in the body (popupOpen, below), or while an anchored toast (the "Copied" of a message's or a
+//   file's Copy link) shows: the toast portals are always mounted, before the app, so they count
+//   only then. A code block's Copy shows a check mark on its button instead, which needs none.
 // Every other scroll event stops at the viewport (a capture listener on it runs before the
 // viewport's other listeners). SETTLE_MS after the last one held back, one scroll event goes
 // through, so the scroller ends up as if it had seen them all. `onScroll` hears every scroll.

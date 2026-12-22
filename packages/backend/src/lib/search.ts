@@ -2,8 +2,10 @@
 // (migrations/0005_search.sql). Every word must match, in the title or the text. The language:
 // "exact phrase" keeps words together, -word (or -"phrase") leaves a word out, and word* matches
 // the start of a word. Every other ASCII punctuation mark splits words, as in the indexed text.
-// Results come best match first (a title match outranks a text match), with only the channels
-// the caller may read, checked in SQL before the limit, and page with an opaque `next`.
+// Results come open work first, then best match first (a title match outranks a text match):
+// a hit in a done or canceled task comes after every other hit, as in Linear, so closed tasks
+// never push an open match off a page. Only the channels the caller may read count, checked in
+// SQL before the limit, and pages follow an opaque `next`.
 import { base64urlnopad } from "@scure/base";
 
 import type { Board, Message, Task } from "../db/rows";
@@ -179,12 +181,14 @@ export function excerptOf(text: string, words: string[]): string {
 }
 
 /**
- * The paging cursor: the last result's rank and its message number. Opaque to callers. The rank
- * is a real (ts_rank); it travels as Postgres prints it as a double, which names the real
- * exactly, and comes back cast to real, so a page boundary between equal ranks neither repeats
- * nor skips a hit.
+ * The paging cursor: whether the last result is in a closed task, its rank and its message
+ * number. Opaque to callers. The rank is a real (ts_rank); it travels as Postgres prints it as a
+ * double, which names the real exactly, and comes back cast to real, so a page boundary between
+ * equal ranks neither repeats nor skips a hit.
  */
 interface Cursor {
+  /** 1 when the hit is in a done or canceled task; left out otherwise. */
+  c?: 1;
   r: string;
   n: number;
   /** The hit's board, when the search spans direct message conversations too. */
@@ -218,11 +222,12 @@ function decodeCursor(value: string): Cursor {
   } catch {
     bad();
   }
-  const { r, n, b } = (parsed ?? {}) as Partial<Cursor>;
+  const { c, r, n, b } = (parsed ?? {}) as Partial<Cursor>;
   if (typeof r !== "string" || !RANK.test(r) || !fitsReal(r) || !Number.isSafeInteger(n) || n! < 1)
     bad();
+  if (c !== undefined && c !== 1) bad();
   if (b !== undefined && (typeof b !== "string" || !UUID.test(b))) bad();
-  return { r: r!, n: n!, ...(b !== undefined ? { b } : {}) };
+  return { ...(c === 1 ? { c } : {}), r: r!, n: n!, ...(b !== undefined ? { b } : {}) };
 }
 
 export interface SearchInput {
@@ -238,8 +243,9 @@ export interface SearchInput {
 }
 
 /**
- * A page of hits, best match first, and the cursor for the next page (null at the end). On a
- * direct board (a search in one conversation), every hit is a direct message.
+ * A page of hits, open work first and then best match first, and the cursor for the next page
+ * (null at the end). On a direct board (a search in one conversation), every hit is a direct
+ * message.
  */
 export async function searchMessages(db: Reader, board: Board, caller: Caller, input: SearchInput) {
   const direct = input.direct ?? [];
@@ -277,14 +283,28 @@ export async function searchMessages(db: Reader, board: Board, caller: Caller, i
                   : sql`and m.channel = ${scope.path}::text`
             }`;
   const ranked = sql`ts_rank(${SEARCH_VECTOR}, to_tsquery('simple', ${tsquery}), 1) as rank`;
+  // A hit in a done or canceled task (its root's task, by the tasks table's (board_id, n) key)
+  // sorts after every other hit before the limit too, so a page of closed tasks never hides an
+  // open one.
+  const closed = sql`exists (select 1 from tasks t
+            where t.board_id = m.board_id and t.n = coalesce(m.re, m.n)
+              and t.status in ('done', 'canceled')) as closed`;
   const boardOrder = sql.raw(spans ? ", hit.board_id desc" : "");
-  const hits = await db.many<Message & { rankKey: string }>(
+  // After the cursor: a later group (closed after open), or the same group and a lower place.
+  const afterClosed = after?.c === 1;
+  const below =
+    after === null
+      ? sql.empty
+      : spans
+        ? sql`(hit.rank, hit.n, hit.board_id) < (${after.r}::real, ${after.n}::bigint, ${after.b ?? "ffffffff-ffff-ffff-ffff-ffffffffffff"}::uuid)`
+        : sql`(hit.rank, hit.n) < (${after.r}::real, ${after.n}::bigint)`;
+  const hits = await db.many<Message & { rankKey: string; closed: boolean }>(
     sql`select hit.*, hit.rank::float8::text as rank_key from (
-          select m.*, ${ranked} from messages m where ${onBoard}
+          select m.*, ${ranked}, ${closed} from messages m where ${onBoard}
           ${
             spans
               ? sql`union all
-                    select m.*, ${ranked} from messages m
+                    select m.*, ${ranked}, false as closed from messages m
                     where m.board_id = any(${directIds}::uuid[]) and m.re is not null and ${match}`
               : sql.empty
           }
@@ -292,18 +312,23 @@ export async function searchMessages(db: Reader, board: Board, caller: Caller, i
         ${
           after === null
             ? sql.empty
-            : spans
-              ? sql`where (hit.rank, hit.n, hit.board_id) < (${after.r}::real, ${after.n}::bigint, ${after.b ?? "ffffffff-ffff-ffff-ffff-ffffffffffff"}::uuid)`
-              : sql`where (hit.rank, hit.n) < (${after.r}::real, ${after.n}::bigint)`
+            : afterClosed
+              ? sql`where hit.closed and ${below}`
+              : sql`where hit.closed or ${below}`
         }
-        order by hit.rank desc, hit.n desc${boardOrder}
+        order by hit.closed, hit.rank desc, hit.n desc${boardOrder}
         limit ${limit + 1}`,
   );
   const shown = hits.slice(0, limit);
   const last = shown.at(-1);
   const next =
     hits.length > limit && last
-      ? encodeCursor({ r: last.rankKey, n: last.n, ...(spans ? { b: last.boardId } : {}) })
+      ? encodeCursor({
+          ...(last.closed ? { c: 1 as const } : {}),
+          r: last.rankKey,
+          n: last.n,
+          ...(spans ? { b: last.boardId } : {}),
+        })
       : null;
   const directKeys = new Map(direct.map((b) => [b.id, b.key]));
   if (board.kind === "direct") directKeys.set(board.id, board.key);
