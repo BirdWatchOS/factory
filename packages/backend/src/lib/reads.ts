@@ -510,7 +510,49 @@ export async function listThreads(
       if (edge) next = cursorOf(edge);
     }
   }
-  return { threads, older: next, cursor: cursorFor(board) };
+  const fresh = await newRepliesOf(
+    db,
+    board,
+    caller,
+    threads.map((thread) => Number(thread.root.id)),
+  );
+  return {
+    threads: threads.map((thread) => {
+      const newReplies = fresh.get(Number(thread.root.id));
+      return newReplies ? { ...thread, newReplies } : thread;
+    }),
+    older: next,
+    cursor: cursorFor(board),
+  };
+}
+
+/**
+ * The live replies after the caller's thread mark, by root, in the threads they marked unread
+ * (a topic card's "N new replies"). Only Mark unread sets that (thread_reads.marked_unread);
+ * opening a thread or posting in it never does, and reading on past its last live reply clears
+ * it. Your own replies count here: your posts move your mark past them, so one of yours after
+ * the mark is there only because you marked unread from it. Agent profiles keep no marks of
+ * their own, and get none.
+ */
+async function newRepliesOf(
+  db: Reader,
+  board: Board,
+  caller: Caller,
+  roots: number[],
+): Promise<Map<number, number>> {
+  const counts = new Map<number, number>();
+  if (!keepsReads(caller) || caller.profile !== null || roots.length === 0) return counts;
+  const rows = await db.many<{ root: number | string; count: number }>(
+    sql`select r.root, count(m.n)::int as count
+        from thread_reads r
+        join messages m
+          on m.board_id = r.board_id and m.re = r.root and m.n > r.read_through_n and not m.deleted
+        where r.board_id = ${board.id} and r.principal = ${caller.principal}
+          and r.marked_unread and r.root = any(${roots}::bigint[])
+        group by r.root`,
+  );
+  for (const row of rows) counts.set(Number(row.root), row.count);
+  return counts;
 }
 
 /** Replies one thread read returns: the default and the most (`limit`). */

@@ -10,7 +10,13 @@ import { TaskStatusGlyph } from "~/components/task-status";
 import type { TaskStatus } from "~/lib/board";
 
 type OpeningContext =
-  | { kind: "thread"; actor: string; author: string; preview: string }
+  | {
+      kind: "thread";
+      actor: string;
+      /** The author's name; null while the board's people load, so no handle is read out. */
+      author: string | null;
+      preview: string;
+    }
   | { kind: "task"; title: string; state: TaskStatus };
 
 export function ContextStrip({
@@ -36,7 +42,9 @@ export function ContextStrip({
         aria-label={
           opening.kind === "task"
             ? "Back to the task details"
-            : `Back to the opening post by ${opening.author}`
+            : opening.author === null
+              ? "Back to the opening post"
+              : `Back to the opening post by ${opening.author}`
         }
         className="min-w-0 flex-1 justify-start"
         // The whole row lights up while this part is hovered; the Linked jump keeps its own hover.

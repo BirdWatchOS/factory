@@ -257,6 +257,11 @@ export function repliesText(n: number): string {
   return n === 0 ? "" : `${n} ${n === 1 ? "reply" : "replies"}`;
 }
 
+/** "2 new replies": the replies after your mark in a thread you marked unread (reads.ts). */
+export function newRepliesText(n: number | undefined): string {
+  return !n ? "" : `${n} new ${n === 1 ? "reply" : "replies"}`;
+}
+
 export function titleCounterVisible(length: number): boolean {
   return length >= 160;
 }

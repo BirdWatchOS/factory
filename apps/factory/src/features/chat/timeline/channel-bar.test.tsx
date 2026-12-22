@@ -22,7 +22,7 @@ vi.mock("~/features/chat/channel-header", () => ({
 vi.mock("~/features/chat/new-thread-dialog", () => ({
   NewThreadDialog: () => <div data-new-thread-dialog />,
 }));
-vi.mock("./channel-timeline", () => ({ TIMELINE_GUTTER: "px-3", TIMELINE_LANE: "mx-auto" }));
+vi.mock("./lane", () => ({ TIMELINE_GUTTER: "px-3", TIMELINE_LANE: "mx-auto" }));
 vi.mock("@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip", () => ({
   SharedTooltipTrigger: ({
     children,

@@ -5,7 +5,7 @@ import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import { ChevronRightIcon } from "lucide-react";
 import { useId, useState } from "react";
 
-import { authorDisplay } from "~/components/actor-name";
+import { nameText } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
 import { RelativeTime } from "~/components/time";
 import { useActorNames } from "~/features/chat/queries";
@@ -17,7 +17,7 @@ const LINE = "min-w-0 flex-1 text-[13px] leading-5 text-muted-foreground";
 
 function Who({ actor }: { actor: string }) {
   const names = useActorNames();
-  return <span className="font-medium text-foreground/80">{authorDisplay(actor, names).name}</span>;
+  return <span className="font-medium text-foreground/80">{nameText(names, actor)}</span>;
 }
 
 /** "Maya changed status from Todo to In Progress", or a whole line for a change nobody made. */

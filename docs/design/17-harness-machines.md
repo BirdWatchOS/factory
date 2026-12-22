@@ -551,8 +551,9 @@ task runs use machines only and no sandbox code is built for them.
 - **The supervisor's version.** An older supervisor drops the board fields it does not know, so the
   Send menu offers a machine only when its fresh heartbeat names this build's supervisor ("Restart
   <machine> to run tasks on it.").
-- **The Send menu in the web app.** The task panel's Send to agent button and the Tasks page's
-  row action ask `GET /api/chat/task-runs/availability` once: whether the switch is on, the
+- **The Send menu in the web app.** The switch comes with the session (`GET /api/session`), so
+  the task panel's Send to agent button and the Tasks page's row action know at first paint
+  whether they show. While it is on, they ask `GET /api/chat/task-runs/availability` once: the
   machine settings the server lacks, and the person's own machines with their live facts. The
   button is hidden while the switch is off, and disabled with the reason when the server lacks a
   setting or the person has no machine signed in to their subscription. Opening the menu asks

@@ -44,7 +44,7 @@ import {
   useState,
 } from "react";
 
-import { authorDisplay } from "~/components/actor-name";
+import { nameText } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
 import { TaskStatusGlyph, taskStatusLabel } from "~/components/task-status";
 import type { LinkView } from "~/data/queries";
@@ -321,7 +321,10 @@ export function LinkedSection({
         {count ? <span className="tabular-nums">{count}</span> : null}
         {canLink ? (
           <span className="ms-auto flex items-center gap-1">
-            <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+            {/* Not modal: a click outside (in the reply box) closes the menu and lands where it
+                was aimed, and focus goes back to "+" only when a key closed it. Otherwise focus
+                stayed on "+", where Up opened the menu again instead of editing your message. */}
+            <Menu modal={false} open={menuOpen} onOpenChange={setMenuOpen}>
               <SharedTooltipTrigger
                 label={`Add link (${shortcut})`}
                 render={
@@ -341,7 +344,7 @@ export function LinkedSection({
               >
                 <PlusIcon aria-hidden />
               </SharedTooltipTrigger>
-              <MenuPopup align="end">
+              <MenuPopup align="end" finalFocus={(closeType) => closeType === "keyboard"}>
                 {addRelations(isTask, root.status).map((each) => (
                   <MenuItem key={each} onClick={() => openPicker(each)}>
                     {each === "thread" ? (
@@ -576,7 +579,7 @@ function LinkRow({
                 <>
                   {item.status ? <span aria-hidden="true">·</span> : null}
                   <Avatar actor={actor} size="2xs" />
-                  <span className="min-w-0 truncate">{authorDisplay(actor, names).name}</span>
+                  <span className="min-w-0 truncate">{nameText(names, actor)}</span>
                 </>
               ) : null}
             </>

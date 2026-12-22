@@ -29,7 +29,7 @@ export function SettingsLayout({ children }: { children: ReactNode }) {
         <main className="flex min-h-0 min-w-0 flex-1 flex-col outline-none" id="main" tabIndex={-1}>
           <NavigationProgress />
           {/* Uploads and waiting sends from the board carry on here, and show in the top bar. */}
-          <PageChromeProvider controls={<UploadStatus />}>
+          <PageChromeProvider status={<UploadStatus />}>
             <SettingsPage>{children}</SettingsPage>
           </PageChromeProvider>
         </main>

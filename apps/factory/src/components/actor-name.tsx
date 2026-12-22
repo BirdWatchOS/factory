@@ -5,6 +5,7 @@ import { Badge } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/bad
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import type { ReactNode } from "react";
 
+import { NAMES_LOADING } from "~/features/chat/names-loading";
 import { useActorNames } from "~/features/chat/queries";
 import { actorParts } from "~/lib/board";
 
@@ -34,6 +35,38 @@ export function authorDisplay(
  */
 export function shortName(name: string): string {
   return name.trim().split(/\s+/u)[0] ?? "";
+}
+
+/** Whether `names` (useActorNames) is still loading: a name shown now would be the handle. */
+export function namesLoading(names: ReadonlyMap<string, string>): boolean {
+  return names === NAMES_LOADING;
+}
+
+/**
+ * An actor's name as plain text, for spots that do not use ActorName: the name, or with
+ * `part: "via"` the person an agent acts for, and with `short` only its first word ("via
+ * Jonas"). While the board's people load, it waits as ActorName's grey bar, so a handle never
+ * shows first and then changes into the name.
+ */
+export function nameText(
+  names: ReadonlyMap<string, string>,
+  actor: string,
+  { part = "name", short = false }: { part?: "name" | "via"; short?: boolean } = {},
+): ReactNode {
+  const author = authorDisplay(actor, names);
+  const full = part === "via" ? (author.via ?? "") : author.name;
+  const text = short ? shortName(full) : full;
+  // An agent's own name comes from its handle, so only a person's name, or "via", waits.
+  const waits = namesLoading(names) && (part === "via" ? author.via !== null : !author.via);
+  if (!waits) return text;
+  return (
+    <>
+      <NamePlaceholder
+        className={cn("align-middle", part === "via" || short ? "h-2.5 w-14" : "h-3 w-20")}
+      />
+      <span className="sr-only">{text}</span>
+    </>
+  );
 }
 
 export const IDENTITY_BADGE_CLASS = "self-center";
@@ -93,6 +126,19 @@ export function ActorName({
 }) {
   const names = useActorNames();
   const author = authorDisplay(actor, names, name);
+  // While the board's people load, the name (or an agent's "via" name) waits as a grey bar, so a
+  // handle never shows first and then changes into the name.
+  const loading = namesLoading(names);
+  const nameLoading = loading && !author.via && !name?.trim();
+  const viaLoading = loading && author.via !== null;
+  if (nameLoading) {
+    return (
+      <span className={cn("inline-flex min-w-0 max-w-full align-baseline", className)}>
+        <NamePlaceholder className="h-3 w-20 self-center" />
+        <span className="sr-only">{author.name}</span>
+      </span>
+    );
+  }
   if (layout === "stacked" && showVia && author.via) {
     return (
       <span className="flex min-w-0 flex-col">
@@ -105,7 +151,9 @@ export function ActorName({
           className={className}
         />
         <span className="flex min-w-0 items-baseline gap-1 text-xs leading-4 font-normal text-muted-foreground">
-          <span className="min-w-0 truncate">via {author.via}</span>
+          <span className="min-w-0 truncate">
+            via {viaLoading ? <ViaPlaceholder /> : author.via}
+          </span>
           {meta ? (
             <>
               <span aria-hidden="true">·</span>
@@ -139,7 +187,7 @@ export function ActorName({
           }
         >
           {" "}
-          via {author.via}
+          via {viaLoading ? <ViaPlaceholder /> : author.via}
         </span>
       ) : null}
     </span>
@@ -148,5 +196,27 @@ export function ActorName({
     <SharedTooltipTrigger label={`${author.name} (agent) via ${author.via}`} render={identity} />
   ) : (
     identity
+  );
+}
+
+/** The person an agent acts for, while the board's people load. */
+function ViaPlaceholder() {
+  return <NamePlaceholder className="h-2.5 w-14 align-middle" />;
+}
+
+/**
+ * A name's grey bar, with the Skeleton primitive's look, as a span: names sit inside buttons,
+ * links and sentences, where the primitive's div may not go.
+ */
+function NamePlaceholder({ className }: { className: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "inline-block rounded-sm bg-muted-foreground/15 motion-safe:animate-skeleton",
+        className,
+      )}
+      data-name-placeholder=""
+    />
   );
 }

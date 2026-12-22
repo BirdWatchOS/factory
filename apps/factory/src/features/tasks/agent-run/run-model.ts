@@ -151,9 +151,14 @@ export function moveBackStatus(value: string | null | undefined): TaskStatus | n
 /** The line that sends a person to Settings → Machines. */
 export const NO_MACHINE_TEXT = "Set up a machine in Settings → Machines to send tasks to an agent.";
 
-/** Why Send is disabled, and whether the line links to Settings → Machines; null: it may send. */
+/**
+ * Why Send is disabled, and whether the line links to Settings → Machines; null: it may send.
+ * `short` fits on one line beside a label, as in Mod+K, and is set for the reasons Mod+K shows;
+ * `text` says it in full.
+ */
 export interface SendBlock {
   text: string;
+  short?: string;
   settings: boolean;
 }
 
@@ -169,14 +174,18 @@ export function sendBlock(
   if (facts.missing.length > 0) {
     return {
       text: `Agents are not set up on this server (${facts.missing.join(", ")}).`,
+      short: "Not set up on this server",
       settings: false,
     };
   }
-  if (facts.machines.length === 0) return { text: NO_MACHINE_TEXT, settings: true };
+  if (facts.machines.length === 0) {
+    return { text: NO_MACHINE_TEXT, short: "Set up a machine first", settings: true };
+  }
   if (!facts.machines.some((machine) => machine.signedIn)) {
     const first = facts.machines[0]!;
     return {
       text: `Sign in to your Claude subscription on ${first.name} in Settings → Machines.`,
+      short: `Sign in on ${first.name} first`,
       settings: true,
     };
   }

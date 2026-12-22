@@ -27,10 +27,13 @@ const MORE_TIP = { render: () => "More actions", contentKey: "more-actions" } as
 export function MessageToolbar({
   message,
   onPopupChange,
+  onMarkedUnread,
 }: {
   message: MessageView;
   /** Whether one of the toolbar's popups is open, so the row keeps it mounted. */
   onPopupChange: (open: boolean) => void;
+  /** "Mark unread from here" was chosen: where focus goes when the menu closes. */
+  onMarkedUnread?: () => HTMLElement | null;
 }) {
   const actions = useTimelineActions();
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -122,6 +125,7 @@ export function MessageToolbar({
         anchor={moreRef}
         message={message}
         onOpenChange={changeMenu}
+        {...(onMarkedUnread ? { onMarkedUnread } : {})}
         open={menuOpen}
         trigger={
           <Button

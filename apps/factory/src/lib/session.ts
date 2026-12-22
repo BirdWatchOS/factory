@@ -1,9 +1,9 @@
 // The session and the remembered UI state.
 //
-// The session says whether this browser is signed in and names this deployment's live update
-// namespace. It comes from GET /api/session (src/server/session.ts) once per page load: sign-in
-// and sign-out both load the page again, so it cannot go stale. It also carries the session's
-// file tag, which the file addresses carry.
+// The session says whether this browser is signed in, names this deployment's live update
+// namespace and says whether its Send to agent is on. It comes from GET /api/session
+// (src/server/session.ts) once per page load: sign-in and sign-out both load the page again, so it
+// cannot go stale. It also carries the session's file tag, which the file addresses carry.
 //
 // The UI values (sidebar, thread panel, channels section, theme) live in cookies, which
 // the browser reads itself. The pages that use them render only in the browser
@@ -32,6 +32,12 @@ export interface Session {
   signedIn: boolean;
   /** The namespace of this deployment's live update channels (data/live-updates.tsx). */
   realtimeNamespace: string;
+  /**
+   * Send to agent is on in this deployment (TASK_RUNS_ENABLED=1). The task header and rows read it
+   * before the slower task run availability answers, so they keep the button's place only when it
+   * can come (features/tasks/agent-run/send-to-agent.tsx).
+   */
+  taskRuns: boolean;
   /**
    * A tag of this session alone, when signed in (lib/file-tag.ts). The file addresses carry it,
    * so the browser never shows a file it kept in memory for an earlier session without asking

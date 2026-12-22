@@ -11,7 +11,7 @@
 // (PlainMarkdown) and renders the same markup Streamdown would. Shiki loads only for text with a
 // fenced code block (markdown-code.ts).
 // Ours: written for Factory, not copied. The root class is the chat-markdown style (D73).
-import { createContext, type ComponentProps, Fragment, type ReactNode, use } from "react";
+import { createContext, type ComponentProps, Fragment, type ReactNode, use, useId } from "react";
 import { harden } from "rehype-harden";
 import { defaultRehypePlugins, Streamdown, TableCopyDropdown, type Components } from "streamdown";
 import type { Pluggable, PluggableList } from "unified";
@@ -19,6 +19,7 @@ import type { Pluggable, PluggableList } from "unified";
 import { cn } from "../lib/utils";
 import { CheckboxMark } from "../vendor/t3code/components/ui/checkbox";
 import { lazyCodeHighlighter } from "./markdown-code";
+import { useCodeScrollRegions } from "./scroll-region";
 
 function required(name: string): Pluggable {
   const plugin = defaultRehypePlugins[name];
@@ -261,6 +262,8 @@ function rehypeFor(origin: string, withRaw: boolean): PluggableList {
 // Passed only to text with a fenced code block, so other messages never ask for Shiki.
 const CODE_PLUGINS = { code: lazyCodeHighlighter };
 const CODE_FENCE = /```|~~~/;
+// Text that can hold a code block: a fence, an indented line or a <pre>.
+const CODE_BLOCK = /```|~~~|<pre|^(?: {4}|\t)/im;
 
 interface Renderers {
   origin: string;
@@ -498,6 +501,11 @@ export function RichMarkdown({
   renderFileImage,
   className,
 }: MarkdownProps) {
+  // A code block that scrolls sideways is reachable by keyboard (scroll-region.ts). Streamdown's
+  // root takes no ref, but it does take data- attributes: data-code-regions finds it.
+  const regions = useId();
+  const code = CODE_BLOCK.test(children);
+  useCodeScrollRegions(regions, code);
   return (
     <RenderersContext
       value={{ origin, renderMention, renderThreadLink, inlineFiles, renderFileImage }}
@@ -510,6 +518,7 @@ export function RichMarkdown({
         {...(CODE_FENCE.test(children) ? { plugins: CODE_PLUGINS } : {})}
         rehypePlugins={rehypeFor(origin, children.includes("<"))}
         components={COMPONENTS}
+        data-code-regions={code ? regions : undefined}
       >
         {children}
       </Streamdown>

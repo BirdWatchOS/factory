@@ -49,6 +49,34 @@ function pageStates(
   };
 }
 
+/** Two shown ranges of message numbers are the same. */
+function sameRange(
+  a: readonly [number, number] | null,
+  b: readonly [number, number] | null,
+): boolean {
+  // Kept out of the hook: React Compiler 1.0 cannot compile optional chaining in an `||` test, and
+  // skipping the hook rebuilt its values on every scroll step.
+  if (a === null || b === null) return a === b;
+  return a[0] === b[0] && a[1] === b[1];
+}
+
+/** Two lists hold the same items in the same order. */
+function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
+/**
+ * `list`, or the list kept before while it holds the same items. A page whose read mark moves is
+ * a new object with the same replies, so the merge runs again; this keeps its replies list, and
+ * the rows built from it, as they were.
+ */
+function useSameItems<T>(list: readonly T[]): readonly T[] {
+  const [kept, setKept] = useState(list);
+  const same = kept === list || sameItems(kept, list);
+  if (!same) setKept(list);
+  return same ? kept : list;
+}
+
 /** The newest message number in a page: its root or its last stored reply. */
 function newestIn(page: ThreadData): number | null {
   return Math.max(messageNumber(page.root) ?? 0, newestNumber(page.replies) ?? 0) || null;
@@ -116,6 +144,8 @@ export function useThreadPages({
     const [first, last] = shownSpan(stored, windowSlots(stored));
     return mergeThreadPages(pages.slice(first, last + 1));
   }, [stored, pages]);
+  // Moving the read mark makes new page objects with the same replies (useMarkThreadRead).
+  const replies = useSameItems(merged.replies);
   const [from, to] = current === null ? [0, -1] : shownSpan(current, slots);
   const loading = pending.slice(from, to + 1).some(Boolean);
   // A shown page at an edge that failed to load: the panel offers to ask for it again.
@@ -157,7 +187,7 @@ export function useThreadPages({
   const idleNow = slots.filter((_, index) => !liveNow[index]).map((slot) => slot.key);
   if (idleNow.join() !== [...idle].join()) setIdle(idleNow.length === 0 ? NONE : new Set(idleNow));
   const showRange = useStableCallback((range: readonly [number, number] | null) => {
-    if (range?.[0] !== visible?.[0] || range?.[1] !== visible?.[1]) setVisible(range);
+    if (!sameRange(range, visible)) setVisible(range);
   });
   // Pages far off screen stop showing once the reader settles (thread-view.tsx keeps the screen
   // still while they go).
@@ -241,7 +271,7 @@ export function useThreadPages({
     window: current,
     /** True once the window's opening page has loaded. */
     ready: current !== null && openingPage !== undefined,
-    replies: merged.replies,
+    replies,
     older: merged.older,
     next: merged.next,
     unreadOlder: merged.unreadOlder,
@@ -259,7 +289,7 @@ export function useThreadPages({
     /** "Mark unread from here": the line moves above reply `n`, yours or not, as in Slack. */
     markNewFrom: (n: number) => {
       setNewAfter(n - 1);
-      setOwnNewThrough(Math.max(n, newestNumber(merged.replies) ?? 0));
+      setOwnNewThrough(Math.max(n, newestNumber(replies) ?? 0));
     },
     showRange,
     loadOlder,

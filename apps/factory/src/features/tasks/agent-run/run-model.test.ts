@@ -163,6 +163,7 @@ describe("why Send is disabled", () => {
   it("names what the server lacks first", () => {
     expect(sendBlock({ missing: ["SUPERVISOR_SECRET"], machines: [] })).toEqual({
       text: "Agents are not set up on this server (SUPERVISOR_SECRET).",
+      short: "Not set up on this server",
       settings: false,
     });
   });
@@ -170,6 +171,7 @@ describe("why Send is disabled", () => {
   it("sends a person with no machine to Settings → Machines", () => {
     expect(sendBlock({ missing: [], machines: [] })).toEqual({
       text: "Set up a machine in Settings → Machines to send tasks to an agent.",
+      short: "Set up a machine first",
       settings: true,
     });
   });
@@ -179,6 +181,7 @@ describe("why Send is disabled", () => {
       sendBlock({ missing: [], machines: [machine({ signedIn: false, ready: false })] }),
     ).toEqual({
       text: "Sign in to your Claude subscription on maya-box in Settings → Machines.",
+      short: "Sign in on maya-box first",
       settings: true,
     });
     expect(sendBlock({ missing: [], machines: [machine()] })).toBeNull();

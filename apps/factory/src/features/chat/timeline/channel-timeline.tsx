@@ -54,18 +54,9 @@ import {
   newestNumber,
   showChannelIntro,
 } from "./timeline-model";
+import { TIMELINE_GUTTER, TIMELINE_LANE } from "./lane";
 import { UnreadDivider } from "./unread-divider";
 import { useChannelPages } from "./use-channel-pages";
-
-/** The column every card and divider line up in. */
-export const TIMELINE_LANE = "mx-auto w-full min-w-0 max-w-(--chat-content-max-width)";
-
-/**
- * The side gutter outside the lane. It follows the channel column's own width (the page root is
- * the container), not the window's, so a narrow column next to an open thread keeps a small
- * gutter. Header and cards share these sizes and this threshold.
- */
-export const TIMELINE_GUTTER = "px-3 @min-[40rem]:px-6 @min-[52rem]:px-12";
 
 /** How far above the top the next older page starts loading. */
 const LOAD_OLDER_MARGIN = "800px 0px 0px 0px";
@@ -370,12 +361,14 @@ function ChannelTimelineBody({
           <JumpToLatest bottom={12} newCount={unseenCount} unit="thread" />
         </MessageScroller>
       ) : (
-        <div className={cn("min-h-0 flex-1 overflow-hidden", TIMELINE_GUTTER)}>
-          <RowSkeleton
-            className={cn(TIMELINE_LANE, "pt-[35px]")}
-            count={6}
-            label="Loading threads"
-          />
+        // Card shapes from the bottom up, where the timeline opens, as the board's loading frame.
+        <div
+          className={cn(
+            "flex min-h-0 flex-1 flex-col justify-end overflow-hidden scrollbar-gutter-stable pt-2 pb-6",
+            TIMELINE_GUTTER,
+          )}
+        >
+          <RowSkeleton className={TIMELINE_LANE} count={4} label="Loading threads" variant="card" />
         </div>
       )}
     </div>
