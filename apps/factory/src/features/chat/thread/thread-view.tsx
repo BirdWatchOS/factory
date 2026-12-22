@@ -100,6 +100,7 @@ import { PANEL_INSET_CLASS } from "~/shell/panel-width";
 
 import { openingScrollTop, openingScrollTopWithoutParent } from "./opening-scroll";
 import { ContextStrip } from "./context-strip";
+import { KeepOnPrepend, type ListHead } from "./keep-on-prepend";
 import {
   CONTEXT_STRIP_PX,
   LABEL_GAP_PX,
@@ -585,6 +586,19 @@ function ThreadBody({
       }),
     [rows, taskEvents, showOpening, atLiveEnd],
   );
+  // A reply's own row (its item may also hold the "New" line), or a history row's item.
+  const rowFor = useStableCallback((key: string): HTMLElement | null => {
+    const item = itemFor(content.current, key);
+    return item?.querySelector<HTMLElement>("[data-timeline-row]") ?? item ?? null;
+  });
+  // The replies and what sits above them, for KeepOnPrepend.
+  const head = useMemo<ListHead>(
+    () => ({
+      above: `${pages.failedOlder ? "retry" : ""}/${showOpening ? "opening" : ""}`,
+      keys: items.map((item) => (item.kind === "history" ? item.entry.key : item.row.key)),
+    }),
+    [items, pages.failedOlder, showOpening],
+  );
   const byKey = useMemo(() => {
     const map = new Map<string, TimelineMessage>(rows.map((row) => [row.key, row.message]));
     map.set("root", root);
@@ -1059,177 +1073,190 @@ function ThreadBody({
             aria-label={direct ? "Messages" : root.task && !root.deleted ? "Task chat" : "Thread"}
             // The shared viewport mask fades 24px under the header, which left a ghost row there.
             // Panels have no top fade (the header's border marks the scroll) and a 12px bottom fade.
+            // The shared viewport's scroll-driven fade animations (theme.css) only feed the mask
+            // this replaces, so they are off: they would restyle the viewport on every scroll frame.
             style={{
               scrollPaddingBottom: PANEL_END_PADDING_PX,
               scrollbarGutter: "stable",
               maskImage: scrollMask,
               WebkitMaskImage: scrollMask,
+              animation: "none",
             }}
             onScroll={(event) => onListScroll(event.currentTarget)}
+            // KeepOnPrepend holds the screen still when older replies land.
+            preserveScrollOnPrepend={false}
             ref={viewport}
           >
-            <MessageScrollerContent
-              aria-busy={loading || undefined}
-              aria-label={direct ? "Direct messages" : "Thread messages"}
-              className={cn(
-                "justify-start gap-0 pt-3 after:hidden",
-                anchorArmed && "[&>[data-slot=message-scroller-item]]:[content-visibility:visible]",
-              )}
-              data-timeline-rows=""
-              ref={content}
-              role="feed"
-              // Keep the final line clear of both the pill and the bottom mask.
-              style={{ paddingBottom: PANEL_END_PADDING_PX }}
+            <KeepOnPrepend
+              head={head}
+              rowFor={rowFor}
+              viewport={viewport}
+              visible={visibility.visibleMessageIds}
             >
-              {/* A feed holds only articles (axe's aria-required-children): each item that is not a
+              <MessageScrollerContent
+                aria-busy={loading || undefined}
+                aria-label={direct ? "Direct messages" : "Thread messages"}
+                className={cn(
+                  "justify-start gap-0 pt-3 after:hidden",
+                  anchorArmed &&
+                    "[&>[data-slot=message-scroller-item]]:[content-visibility:visible]",
+                )}
+                data-timeline-rows=""
+                ref={content}
+                role="feed"
+                // Keep the final line clear of both the pill and the bottom mask.
+                style={{ paddingBottom: PANEL_END_PADDING_PX }}
+              >
+                {/* A feed holds only articles (axe's aria-required-children): each item that is not a
                   message sits in an article of its own. */}
-              {failedOlder ? (
-                <MessageScrollerItem
-                  aria-label="Earlier replies"
-                  className={cn("min-w-0", PANEL_INSET_CLASS)}
-                  messageId="retry-older"
-                  role="article"
-                >
-                  <PageRetryRow onRetry={() => retryEdge("older")} side="older" />
-                </MessageScrollerItem>
-              ) : null}
-              {!showOpening ? null : direct ? (
-                <MessageScrollerItem
-                  aria-label="Start of the conversation"
-                  className={cn("min-w-0", PANEL_INSET_CLASS)}
-                  messageId="intro"
-                  role="article"
-                >
-                  {direct.intro}
-                </MessageScrollerItem>
-              ) : root.task && !root.deleted ? (
-                <MessageScrollerItem
-                  aria-label="Task details"
-                  className={cn(
-                    "min-w-0",
-                    flashKey === "root" && "animate-message-flash rounded-lg",
-                  )}
-                  messageId="task"
-                  role="article"
-                >
-                  <TaskDetails
-                    board={board}
-                    canEdit={rights.post}
-                    linked={linked}
-                    root={root}
-                    runCard={
-                      <RunCard canPost={rights.post} root={root} taskEvents={thread.taskEvents} />
-                    }
-                    task={root.task}
-                  />
-                  <div className={cn(PANEL_INSET_CLASS)}>
-                    <MessageRow hideBody message={root} tabStop={lastKey === undefined} />
-                  </div>
-                </MessageScrollerItem>
-              ) : (
-                <MessageScrollerItem className={ROW_ITEM} messageId="root">
-                  <MessageRow
-                    collapsible
-                    flash={flashKey === "root"}
-                    message={root}
-                    tabStop={lastKey === undefined}
-                  />
-                </MessageScrollerItem>
-              )}
-              {showOpening && !direct && !taskOpening ? (
-                <MessageScrollerItem
-                  aria-label="Linked items"
-                  className={cn("min-w-0 pt-3", PANEL_INSET_CLASS)}
-                  messageId="linked"
-                  role="article"
-                >
-                  {linked}
-                </MessageScrollerItem>
-              ) : null}
-              {showOpening && count > 0 && !direct ? (
-                <MessageScrollerItem
-                  aria-label={countLabel}
-                  className={cn("min-w-0", PANEL_INSET_CLASS)}
-                  messageId="replies-divider"
-                  role="article"
-                >
-                  <div className="scroll-mt-11" data-panel-section-label="replies">
-                    <TimelineDivider label={countLabel} />
-                  </div>
-                </MessageScrollerItem>
-              ) : null}
-              {[
-                ...items.map((item, index) => {
-                  const previous = items[index - 1];
-                  if (item.kind === "history") {
-                    return (
-                      <MessageScrollerItem
-                        className={cn(ROW_ITEM, previous?.kind === "history" ? "pt-0" : "pt-2")}
-                        key={item.entry.key}
-                        messageId={item.entry.key}
-                        role="article"
-                      >
-                        <TaskHistoryRow entry={item.entry} />
-                      </MessageScrollerItem>
-                    );
-                  }
-                  const { row } = item;
-                  // A history row breaks a group: the next reply shows its author again.
-                  const grouped = row.grouped && previous?.kind !== "history";
-                  return (
-                    <ReplyItem
-                      className={cn(
-                        ROW_ITEM,
-                        grouped
-                          ? row.unread ||
-                            index === 0 ||
-                            (previous?.kind === "message" && previous.row.grouped)
-                            ? "pt-1"
-                            : "pt-0.5"
-                          : !row.unread && index > 0 && "pt-3",
-                      )}
-                      flash={flashKey === row.key}
-                      grouped={grouped}
-                      key={row.key}
-                      message={row.message}
-                      messageId={row.key}
-                      tabStop={row.key === lastKey}
-                      unread={row.unread}
-                    />
-                  );
-                }),
-                // One list with the replies, so a waiting send's item stays mounted when its
-                // pending row takes its key.
-                ...waiting.map((send) => (
+                {failedOlder ? (
                   <MessageScrollerItem
-                    className={cn(ROW_ITEM, "pt-3")}
-                    key={send.key}
-                    messageId={send.key}
+                    aria-label="Earlier replies"
+                    className={cn("min-w-0", PANEL_INSET_CLASS)}
+                    messageId="retry-older"
+                    role="article"
                   >
-                    <WaitingRow actor={me.actor} onPutBack={putBackWaitingSend} send={send} />
+                    <PageRetryRow onRetry={() => retryEdge("older")} side="older" />
                   </MessageScrollerItem>
-                )),
-              ]}
-              {failedNewer ? (
-                <MessageScrollerItem
-                  aria-label="Later replies"
-                  className={cn("min-w-0", PANEL_INSET_CLASS)}
-                  messageId="retry-newer"
-                  role="article"
-                >
-                  <PageRetryRow onRetry={() => retryEdge("newer")} side="newer" />
-                </MessageScrollerItem>
-              ) : null}
-              {failed.map((send) => (
-                <MessageScrollerItem
-                  className={cn("min-w-0 pt-2", PANEL_INSET_CLASS)}
-                  key={send.key}
-                  messageId={`failed:${send.key}`}
-                >
-                  <FailedRow actor={me.actor} send={send} />
-                </MessageScrollerItem>
-              ))}
-            </MessageScrollerContent>
+                ) : null}
+                {!showOpening ? null : direct ? (
+                  <MessageScrollerItem
+                    aria-label="Start of the conversation"
+                    className={cn("min-w-0", PANEL_INSET_CLASS)}
+                    messageId="intro"
+                    role="article"
+                  >
+                    {direct.intro}
+                  </MessageScrollerItem>
+                ) : root.task && !root.deleted ? (
+                  <MessageScrollerItem
+                    aria-label="Task details"
+                    className={cn(
+                      "min-w-0",
+                      flashKey === "root" && "animate-message-flash rounded-lg",
+                    )}
+                    messageId="task"
+                    role="article"
+                  >
+                    <TaskDetails
+                      board={board}
+                      canEdit={rights.post}
+                      linked={linked}
+                      root={root}
+                      runCard={
+                        <RunCard canPost={rights.post} root={root} taskEvents={thread.taskEvents} />
+                      }
+                      task={root.task}
+                    />
+                    <div className={cn(PANEL_INSET_CLASS)}>
+                      <MessageRow hideBody message={root} tabStop={lastKey === undefined} />
+                    </div>
+                  </MessageScrollerItem>
+                ) : (
+                  <MessageScrollerItem className={ROW_ITEM} messageId="root">
+                    <MessageRow
+                      collapsible
+                      flash={flashKey === "root"}
+                      message={root}
+                      tabStop={lastKey === undefined}
+                    />
+                  </MessageScrollerItem>
+                )}
+                {showOpening && !direct && !taskOpening ? (
+                  <MessageScrollerItem
+                    aria-label="Linked items"
+                    className={cn("min-w-0 pt-3", PANEL_INSET_CLASS)}
+                    messageId="linked"
+                    role="article"
+                  >
+                    {linked}
+                  </MessageScrollerItem>
+                ) : null}
+                {showOpening && count > 0 && !direct ? (
+                  <MessageScrollerItem
+                    aria-label={countLabel}
+                    className={cn("min-w-0", PANEL_INSET_CLASS)}
+                    messageId="replies-divider"
+                    role="article"
+                  >
+                    <div className="scroll-mt-11" data-panel-section-label="replies">
+                      <TimelineDivider label={countLabel} />
+                    </div>
+                  </MessageScrollerItem>
+                ) : null}
+                {[
+                  ...items.map((item, index) => {
+                    const previous = items[index - 1];
+                    if (item.kind === "history") {
+                      return (
+                        <MessageScrollerItem
+                          className={cn(ROW_ITEM, previous?.kind === "history" ? "pt-0" : "pt-2")}
+                          key={item.entry.key}
+                          messageId={item.entry.key}
+                          role="article"
+                        >
+                          <TaskHistoryRow entry={item.entry} />
+                        </MessageScrollerItem>
+                      );
+                    }
+                    const { row } = item;
+                    // A history row breaks a group: the next reply shows its author again.
+                    const grouped = row.grouped && previous?.kind !== "history";
+                    return (
+                      <ReplyItem
+                        className={cn(
+                          ROW_ITEM,
+                          grouped
+                            ? row.unread ||
+                              index === 0 ||
+                              (previous?.kind === "message" && previous.row.grouped)
+                              ? "pt-1"
+                              : "pt-0.5"
+                            : !row.unread && index > 0 && "pt-3",
+                        )}
+                        flash={flashKey === row.key}
+                        grouped={grouped}
+                        key={row.key}
+                        message={row.message}
+                        messageId={row.key}
+                        tabStop={row.key === lastKey}
+                        unread={row.unread}
+                      />
+                    );
+                  }),
+                  // One list with the replies, so a waiting send's item stays mounted when its
+                  // pending row takes its key.
+                  ...waiting.map((send) => (
+                    <MessageScrollerItem
+                      className={cn(ROW_ITEM, "pt-3")}
+                      key={send.key}
+                      messageId={send.key}
+                    >
+                      <WaitingRow actor={me.actor} onPutBack={putBackWaitingSend} send={send} />
+                    </MessageScrollerItem>
+                  )),
+                ]}
+                {failedNewer ? (
+                  <MessageScrollerItem
+                    aria-label="Later replies"
+                    className={cn("min-w-0", PANEL_INSET_CLASS)}
+                    messageId="retry-newer"
+                    role="article"
+                  >
+                    <PageRetryRow onRetry={() => retryEdge("newer")} side="newer" />
+                  </MessageScrollerItem>
+                ) : null}
+                {failed.map((send) => (
+                  <MessageScrollerItem
+                    className={cn("min-w-0 pt-2", PANEL_INSET_CLASS)}
+                    key={send.key}
+                    messageId={`failed:${send.key}`}
+                  >
+                    <FailedRow actor={me.actor} send={send} />
+                  </MessageScrollerItem>
+                ))}
+              </MessageScrollerContent>
+            </KeepOnPrepend>
           </MessageScrollerViewport>
           <PanelScrollPill
             atLiveEnd={atLiveEnd}
