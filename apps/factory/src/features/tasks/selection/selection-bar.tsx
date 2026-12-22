@@ -17,7 +17,7 @@ import { CheckIcon, MinusIcon, PlusIcon, TagIcon, UserRoundIcon, XIcon } from "l
 import { useRef, useState, useSyncExternalStore } from "react";
 
 import { Avatar } from "~/components/avatar";
-import { visibleLabels } from "~/components/label-chips";
+import { labelText, visibleLabels } from "~/components/label-chips";
 import { TaskPriorityIcon, taskPriorityLabel } from "~/components/task-priority";
 import { TaskStatusGlyph, taskStatusLabel } from "~/components/task-status";
 import { cacheStore } from "~/data/local-store";
@@ -40,8 +40,8 @@ import {
   commonValue,
   labelPair,
   labelState,
+  labelToAdd,
   MIXED,
-  parseLabelPair,
   selectedText,
 } from "./selection-model";
 import { useSelectedIds, useSelectionMenus, useSelectionStore } from "./selection";
@@ -141,35 +141,36 @@ export function SelectionBar({ board, className }: { board: string; className?: 
           ? ME
           : assignee;
 
-  const pairs = [
-    ...new Set(
-      [...roots, ...(openTasks?.tasks ?? []).map((summary) => summary.root)].flatMap((root) =>
-        visibleLabels(root.labels).map(([key, value]) => labelPair(key, value)),
-      ),
-    ),
-  ].sort();
-  const labelOptions: MenuOption[] = pairs.map((pair) => {
-    const { key, value } = parseLabelPair(pair) ?? { key: pair, value: "" };
-    const state = labelState(roots, key, value);
-    return {
-      value: pair,
-      label: pair,
-      icon:
-        state === "all" ? (
-          <CheckIcon aria-hidden="true" className="size-3.5" />
-        ) : state === "some" ? (
-          <MinusIcon aria-hidden="true" className="size-3.5" />
-        ) : (
-          <TagIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
-        ),
-      keywords: state === "all" ? "remove" : "add",
-    };
-  });
+  // Each label once, by its key and value; the menu shows it as the board does, "area: db".
+  const known = new Map<string, { key: string; value: string }>();
+  for (const root of [...roots, ...(openTasks?.tasks ?? []).map((summary) => summary.root)]) {
+    for (const [key, value] of visibleLabels(root.labels)) {
+      known.set(labelPair(key, value), { key, value });
+    }
+  }
+  const labelOptions: MenuOption[] = [...known]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([pair, { key, value }]) => {
+      const state = labelState(roots, key, value);
+      return {
+        value: pair,
+        label: labelText(key, value),
+        icon:
+          state === "all" ? (
+            <CheckIcon aria-hidden="true" className="size-3.5" />
+          ) : state === "some" ? (
+            <MinusIcon aria-hidden="true" className="size-3.5" />
+          ) : (
+            <TagIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+          ),
+        keywords: `${pair} ${state === "all" ? "remove" : "add"}`,
+      };
+    });
   const pickLabel = (pair: string) => {
-    const parsed = parseLabelPair(pair);
-    if (!parsed) return;
-    const remove = labelState(roots, parsed.key, parsed.value) === "all";
-    update(board, roots, { label: { ...parsed, remove } });
+    const label = known.get(pair) ?? labelToAdd(pair);
+    if ("error" in label) return;
+    const remove = labelState(roots, label.key, label.value) === "all";
+    update(board, roots, { label: { ...label, remove } });
   };
 
   return (
@@ -271,16 +272,15 @@ export function SelectionBar({ board, className }: { board: string; className?: 
           </OptionMenu>
           <OptionMenu
             create={(query) => {
-              const parsed = parseLabelPair(query);
-              if (!parsed) return null;
-              const pair = labelPair(parsed.key, parsed.value);
+              const label = labelToAdd(query);
+              if ("error" in label) return label;
               return {
-                value: pair,
-                label: `Add label ${pair}`,
+                value: labelPair(label.key, label.value),
+                label: `Add label “${labelText(label.key, label.value)}”`,
                 icon: <PlusIcon aria-hidden="true" className="size-3.5" />,
               };
             }}
-            empty="Type a label, such as area=db."
+            empty="Type a label, such as area: db."
             label="Labels"
             onPick={pickLabel}
             options={labelOptions}

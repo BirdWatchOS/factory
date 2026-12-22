@@ -74,7 +74,7 @@ export function DescriptionView({
   };
   return (
     <MessageText
-      className={cn("text-sm leading-6 text-foreground", className)}
+      className={cn("description-view text-sm leading-6 text-foreground", className)}
       inlineFiles={inline}
       me={me}
       renderFileImage={renderFileImage}

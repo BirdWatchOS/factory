@@ -172,7 +172,50 @@ describe("code blocks", () => {
   it("lists the languages the real plugin highlights", async () => {
     const real = await loadCodeHighlighter();
     expect([...CODE_LANGUAGES].toSorted()).toEqual(real.getSupportedLanguages().toSorted());
-    expect(lazyCodeHighlighter.getThemes()).toEqual(real.getThemes());
+    // GitHub's themes with AA contrast, not the plugin's own github-light and github-dark.
+    expect(lazyCodeHighlighter.getThemes()).toEqual([
+      "github-light-high-contrast",
+      "github-dark-default",
+    ]);
+    expect(real.getThemes()).toHaveLength(2);
+  });
+
+  it("colours every token with 4.5:1 contrast on the code block, light and dark", async () => {
+    const code = [
+      "// The answer, as a comment",
+      "import { thing } from './thing';",
+      "export const answer: number = 42;",
+      "function add(a: number, b = 'x') {",
+      "  return a + b.length + this.total; /* sum */",
+      "}",
+    ].join("\n");
+    type Result = NonNullable<ReturnType<typeof lazyCodeHighlighter.highlight>>;
+    const result = await new Promise<Result>((resolve) => {
+      const now = lazyCodeHighlighter.highlight(
+        { code, language: "ts", themes: lazyCodeHighlighter.getThemes() },
+        resolve,
+      );
+      if (now) resolve(now);
+    });
+    const luminance = (hex: string) => {
+      const [r, g, b] = [1, 3, 5]
+        .map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255)
+        .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const contrast = (a: string, b: string) => {
+      const [high, low] = [luminance(a), luminance(b)].toSorted((x, y) => y - x);
+      return (high! + 0.05) / (low! + 0.05);
+    };
+    const tokens = result.tokens.flat().filter((token) => token.content.trim() !== "");
+    expect(tokens.length).toBeGreaterThan(10);
+    for (const token of tokens) {
+      const light = (token.htmlStyle?.color ?? token.color)?.slice(0, 7);
+      const dark = token.htmlStyle?.["--shiki-dark"]?.slice(0, 7);
+      // zinc-50 (the light code block) and white at 3% on black (the dark one).
+      if (light) expect(contrast(light, "#fafafa")).toBeGreaterThanOrEqual(4.5);
+      if (dark) expect(contrast(dark, "#080808")).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it("hands highlighting to the real plugin and calls back with tokens", async () => {

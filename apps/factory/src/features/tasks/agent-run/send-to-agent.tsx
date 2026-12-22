@@ -175,6 +175,10 @@ function SendButton({
 }) {
   const task = root.task!;
   const [open, setOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  // Focus goes back to this button when the menu closes, also when Mod+Shift+Enter opened it
+  // (no click on the button) or when the sheet at phone width, which has no trigger, closes.
+  const finalFocus = () => returnFocusTo(buttonRef.current);
   // The menu just closed, so the focus that comes back to the button is not a fresh one.
   const [closing, setClosing] = useState(false);
   const changeOpen = (next: boolean) => {
@@ -247,6 +251,7 @@ function SendButton({
             <Button
               aria-label={label}
               onClick={() => setOpen(true)}
+              ref={buttonRef}
               type="button"
               {...blockedProps}
               {...triggerProps}
@@ -257,7 +262,12 @@ function SendButton({
           {content}
         </SendTooltip>
         <Sheet onOpenChange={changeOpen} open={open}>
-          <SheetPopup className="max-h-[90dvh]" data-send-menu="" side="bottom">
+          <SheetPopup
+            className="max-h-[90dvh]"
+            data-send-menu=""
+            finalFocus={finalFocus}
+            side="bottom"
+          >
             <SheetHeader>
               <SheetTitle>Send #{root.id} to Claude</SheetTitle>
             </SheetHeader>
@@ -277,7 +287,15 @@ function SendButton({
         label={tooltip}
         render={
           <PopoverTrigger
-            render={<Button aria-label={label} type="button" {...blockedProps} {...triggerProps} />}
+            render={
+              <Button
+                aria-label={label}
+                ref={buttonRef}
+                type="button"
+                {...blockedProps}
+                {...triggerProps}
+              />
+            }
           />
         }
       >
@@ -288,6 +306,7 @@ function SendButton({
         align="start"
         className="w-[min(24rem,calc(100vw-2rem))]"
         data-send-menu=""
+        finalFocus={finalFocus}
         onKeyDown={(event) => {
           // Enter on the menu itself (it has focus while the options load): Send.
           if (event.key !== "Enter" || event.target !== event.currentTarget) return;
@@ -300,6 +319,16 @@ function SendButton({
       </PopoverPopup>
     </Popover>
   );
+}
+
+/**
+ * Where focus goes when the Send menu closes: the Send to agent button while it is on the page.
+ * Once Send has started a run the button is gone, and the run's Stop (or the task's row) takes
+ * focus instead (RunControls, focusRow), so nothing is focused here: Base UI would otherwise pick
+ * whatever had focus last on the page, such as the top bar's Back.
+ */
+export function returnFocusTo(button: HTMLElement | null): HTMLElement | false {
+  return button?.isConnected ? button : false;
 }
 
 /**

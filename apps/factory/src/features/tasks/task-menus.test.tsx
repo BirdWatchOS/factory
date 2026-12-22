@@ -47,12 +47,14 @@ import {
   labelReplaces,
   labelsAfterPick,
   labelToCreate,
+  keepsTypedText,
   optionForFilterKey,
   optionForKey,
   PRIORITY_OPTIONS,
   skipsTriggerTypeahead,
   STATUS_OPTIONS,
   stopTriggerTypeahead,
+  triggerFocus,
 } from "./task-menus";
 
 const task: TaskView = {
@@ -323,6 +325,34 @@ describe("labels menu", () => {
     expect(labelToCreate("link: https://x.test", options)).toMatchObject({
       option: { create: { link: "https://x.test" } },
     });
+  });
+
+  it("explains a label the server would refuse instead of sending it", () => {
+    expect(labelToCreate("Area: DB", [])).toMatchObject({
+      option: { create: { area: "DB" } },
+    });
+    expect(labelToCreate("e2e:", [])).toEqual({
+      error: 'Write a value after "e2e:", such as "e2e: yes".',
+    });
+    expect(labelToCreate("my area: db", [])).toMatchObject({
+      error: expect.stringContaining('"my area"'),
+    });
+  });
+
+  it("keeps the menu open on Enter when nothing matches what is typed", () => {
+    const enter = { key: "Enter", nativeEvent: { isComposing: false } };
+    expect(keepsTypedText(enter, "e2e", 0)).toBe(true);
+    expect(keepsTypedText(enter, "e2e", 1)).toBe(false);
+    expect(keepsTypedText(enter, "  ", 0)).toBe(false);
+    expect(keepsTypedText({ ...enter, nativeEvent: { isComposing: true } }, "e2e", 0)).toBe(false);
+    expect(keepsTypedText({ ...enter, key: "a" }, "e2e", 0)).toBe(false);
+  });
+
+  it("gives focus back to the button that opened the menu, while it is on the page", () => {
+    const button = { isConnected: true } as HTMLElement;
+    expect(triggerFocus(button)).toBe(button);
+    expect(triggerFocus({ isConnected: false } as HTMLElement)).toBe(true);
+    expect(triggerFocus(null)).toBe(true);
   });
 
   it("says when a pick would replace the task's other value of the key", () => {

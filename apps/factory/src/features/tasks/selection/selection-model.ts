@@ -4,11 +4,18 @@
 // bulk-update.ts sends the change.
 import { applyTaskUpdate, type Actor } from "~/data/optimistic";
 import { undoArgs } from "~/features/tasks/mutations";
+import { labelText } from "~/components/label-chips";
 import { taskPriorityLabel } from "~/components/task-priority";
 import { taskStatusLabel } from "~/components/task-status";
 import type { FunctionArgs } from "~/lib/api";
 import type { api } from "~/lib/api";
-import type { MessageView, TaskPriority, TaskStatus, TaskView } from "~/lib/board";
+import {
+  type MessageView,
+  parseLabels,
+  type TaskPriority,
+  type TaskStatus,
+  type TaskView,
+} from "~/lib/board";
 
 import { NO_SELECTION } from "./empty";
 
@@ -114,23 +121,28 @@ export function selectedText(count: number): string {
   return `${count} selected`;
 }
 
-/** A label as the labels menu lists it: "area=db". */
+/** A label's value in the labels menu, one per label: "area=db". It shows as "area: db". */
 export function labelPair(key: string, value: string): string {
   return `${key}=${value}`;
 }
 
 /**
- * "area=db" as key and value; null unless it is a label the board takes: a label key and a value
- * of 1 to 256 characters (as the server's labelValue and lib/board.ts parseLabels require).
+ * The one label typed in the bar's Labels menu, "area: db" or "area=db", read as every other
+ * label box reads it (lib/board.ts parseLabels); or why it is no label the board takes, to show
+ * in the menu instead of dropping what was typed.
  */
-export function parseLabelPair(text: string): { key: string; value: string } | null {
-  const at = text.indexOf("=");
-  if (at < 0) return null;
-  const key = text.slice(0, at).trim().toLowerCase();
-  const value = text.slice(at + 1).trim();
-  if (!/^[a-z0-9][a-z0-9_.-]{0,63}$/.test(key) || key.startsWith("board.")) return null;
-  if (value.length < 1 || value.length > 256) return null;
-  return { key, value };
+export function labelToAdd(text: string): { key: string; value: string } | { error: string } {
+  let labels: Record<string, string>;
+  try {
+    labels = parseLabels(text);
+  } catch (cause) {
+    return { error: cause instanceof Error ? cause.message : "Write labels as key: value." };
+  }
+  const entries = Object.entries(labels);
+  const [first] = entries;
+  if (!first) return { error: "Write labels as key: value." };
+  if (entries.length > 1) return { error: "Add one label at a time." };
+  return { key: first[0], value: first[1] };
 }
 
 /** How many of the tasks have the label: all, some or none. */
@@ -280,7 +292,7 @@ function tasks(count: number): string {
 
 /**
  * The toast's first words: "Moved 9 tasks to Done", "Assigned 9 tasks to Maya", "Set the
- * priority of 9 tasks to High", "Added the label area=db to 9 tasks".
+ * priority of 9 tasks to High", "Added the label area: db to 9 tasks".
  */
 export function bulkTitle(
   change: BulkChange,
@@ -299,7 +311,7 @@ export function bulkTitle(
       ? `Removed the priority of ${tasks(count)}`
       : `Set the priority of ${tasks(count)} to ${taskPriorityLabel(change.priority)}`;
   }
-  const pair = labelPair(change.label.key, change.label.value);
+  const pair = labelText(change.label.key, change.label.value);
   return change.label.remove
     ? `Removed the label ${pair} from ${tasks(count)}`
     : `Added the label ${pair} to ${tasks(count)}`;

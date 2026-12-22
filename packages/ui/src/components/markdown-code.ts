@@ -371,8 +371,11 @@ export const CODE_LANGUAGES: readonly BundledLanguage[] = [
 
 const LANGUAGES = new Set<string>(CODE_LANGUAGES);
 
-// The real plugin's defaults.
-const THEMES: [ThemeInput, ThemeInput] = ["github-light", "github-dark"];
+// GitHub's themes whose every token colour has a 4.5:1 contrast on the code block's background
+// (WCAG AA): light on zinc-50 and dark on near-black. The plugin's defaults, github-light and
+// github-dark, fall short (github-light's keyword red is 4.38:1 on zinc-50, its orange 3.34:1;
+// github-dark's comments 3.98:1). Streamdown takes the themes from here (getThemes).
+const THEMES: [ThemeInput, ThemeInput] = ["github-light-high-contrast", "github-dark-default"];
 
 /**
  * Loads code. Offline, a failed load waits until the browser is back online and tries again, so
