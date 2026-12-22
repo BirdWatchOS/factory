@@ -11,7 +11,7 @@ import type { FunctionArgs } from "~/lib/api";
 import type { api } from "~/lib/api";
 import {
   type MessageView,
-  parseLabels,
+  parseLabel,
   type TaskPriority,
   type TaskStatus,
   type TaskView,
@@ -128,21 +128,21 @@ export function labelPair(key: string, value: string): string {
 
 /**
  * The one label typed in the bar's Labels menu, "area: db" or "area=db", read as every other
- * label box reads it (lib/board.ts parseLabels); or why it is no label the board takes, to show
- * in the menu instead of dropping what was typed.
+ * label box reads one (lib/board.ts parseLabel), so a value may hold a comma ("note: a, b"); or
+ * why it is no label the board takes, to show in the menu instead of dropping what was typed.
+ * While the text is still being typed (no ":" or "=" yet, and Enter not pressed), null: the menu
+ * keeps its hint.
  */
-export function labelToAdd(text: string): { key: string; value: string } | { error: string } {
-  let labels: Record<string, string>;
+export function labelToAdd(
+  text: string,
+  entered = false,
+): { key: string; value: string } | { error: string } | null {
+  if (!entered && !/[=:]/.test(text)) return null;
   try {
-    labels = parseLabels(text);
+    return parseLabel(text);
   } catch (cause) {
     return { error: cause instanceof Error ? cause.message : "Write labels as key: value." };
   }
-  const entries = Object.entries(labels);
-  const [first] = entries;
-  if (!first) return { error: "Write labels as key: value." };
-  if (entries.length > 1) return { error: "Add one label at a time." };
-  return { key: first[0], value: first[1] };
 }
 
 /** How many of the tasks have the label: all, some or none. */

@@ -54,8 +54,8 @@ import {
   skipsTriggerTypeahead,
   STATUS_OPTIONS,
   stopTriggerTypeahead,
-  triggerFocus,
 } from "./task-menus";
+import { menuReturnFocus } from "./menu-focus";
 
 const task: TaskView = {
   status: "in_progress",
@@ -348,11 +348,41 @@ describe("labels menu", () => {
     expect(keepsTypedText({ ...enter, key: "a" }, "e2e", 0)).toBe(false);
   });
 
-  it("gives focus back to the button that opened the menu, while it is on the page", () => {
-    const button = { isConnected: true } as HTMLElement;
-    expect(triggerFocus(button)).toBe(button);
-    expect(triggerFocus({ isConnected: false } as HTMLElement)).toBe(true);
-    expect(triggerFocus(null)).toBe(true);
+  describe("where focus goes when a menu closes", () => {
+    type Fake = { name: string; isConnected: boolean; nodeName: string };
+    const returnFocus = menuReturnFocus<Fake>;
+    const element = (name: string, isConnected = true): Fake => ({
+      name,
+      isConnected,
+      nodeName: "A",
+    });
+    const body: Fake = { name: "body", isConnected: true, nodeName: "BODY" };
+    const filterBox = element("filter box");
+    const inPopup = (el: Fake) => el === filterBox;
+    const button = element("button");
+    const base = { inPopup, before: null, target: button, fallback: true } as const;
+
+    it("gives focus back to the button that opened the menu, while it is on the page", () => {
+      expect(returnFocus({ ...base, active: body })).toBe(button);
+      expect(returnFocus({ ...base, active: filterBox })).toBe(button);
+      expect(returnFocus({ ...base, active: null, target: element("button", false) })).toBe(true);
+      expect(returnFocus({ ...base, active: null, target: null, fallback: false })).toBe(false);
+    });
+
+    it("gives focus back to the row when L on a focused row opened the menu", () => {
+      const row = element("row link");
+      expect(returnFocus({ ...base, active: filterBox, before: row })).toBe(row);
+      // The row was drawn again elsewhere: the button.
+      expect(returnFocus({ ...base, active: body, before: element("row link", false) })).toBe(
+        button,
+      );
+    });
+
+    it("keeps focus on the field the person clicked while the menu was open", () => {
+      const replyBox = element("reply box");
+      expect(returnFocus({ ...base, active: replyBox })).toBe(false);
+      expect(returnFocus({ ...base, active: replyBox, before: element("row link") })).toBe(false);
+    });
   });
 
   it("says when a pick would replace the task's other value of the key", () => {

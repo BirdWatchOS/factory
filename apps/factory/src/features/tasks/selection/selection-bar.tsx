@@ -167,8 +167,8 @@ export function SelectionBar({ board, className }: { board: string; className?: 
       };
     });
   const pickLabel = (pair: string) => {
-    const label = known.get(pair) ?? labelToAdd(pair);
-    if ("error" in label) return;
+    const label = known.get(pair) ?? labelToAdd(pair, true);
+    if (!label || "error" in label) return;
     const remove = labelState(roots, label.key, label.value) === "all";
     update(board, roots, { label: { ...label, remove } });
   };
@@ -271,9 +271,9 @@ export function SelectionBar({ board, className }: { board: string; className?: 
             )}
           </OptionMenu>
           <OptionMenu
-            create={(query) => {
-              const label = labelToAdd(query);
-              if ("error" in label) return label;
+            create={(query, entered) => {
+              const label = labelToAdd(query, entered);
+              if (!label || "error" in label) return label;
               return {
                 value: labelPair(label.key, label.value),
                 label: `Add label “${labelText(label.key, label.value)}”`,

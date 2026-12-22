@@ -195,8 +195,14 @@ describe("the bar", () => {
     // The form the board shows, as every other label box takes it.
     expect(labelToAdd("qa: bulk")).toEqual({ key: "qa", value: "bulk" });
     expect(labelToAdd("qa:bulk")).toEqual({ key: "qa", value: "bulk" });
+    // A value may hold a comma, as the server allows: the menu adds one label.
+    expect(labelToAdd("note: a, b")).toEqual({ key: "note", value: "a, b" });
+    // Text still being typed keeps the hint; after Enter it says why it is no label.
+    expect(labelToAdd("urgent")).toBeNull();
+    expect(labelToAdd("urgent", true)).toEqual({
+      error: 'Write labels as key: value, not "urgent".',
+    });
     // Text that is no label says why, instead of being dropped.
-    expect(labelToAdd("urgent")).toEqual({ error: 'Write labels as key: value, not "urgent".' });
     expect(labelToAdd("urgent=")).toEqual({
       error: 'Write a value after "urgent:", such as "urgent: yes".',
     });
@@ -208,7 +214,6 @@ describe("the bar", () => {
     });
     expect(labelToAdd("=x")).toMatchObject({ error: expect.any(String) });
     expect(labelToAdd("my area: db")).toMatchObject({ error: expect.stringContaining("my area") });
-    expect(labelToAdd("a: 1, b: 2")).toEqual({ error: "Add one label at a time." });
     const roots = [task("1", {}, { area: "db" }), task("2", {}, { area: "ui" })];
     expect(labelState(roots, "area", "db")).toBe("some");
     expect(labelState(roots.slice(0, 1), "area", "db")).toBe("all");

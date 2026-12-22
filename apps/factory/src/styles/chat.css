@@ -549,16 +549,71 @@
 }
 
 /* The task description editor (features/tasks/description, D153). It draws every block in the
-   same box as the read-only view (.chat-markdown with markdown.tsx's MARKDOWN_RHYTHM), so nothing
-   moves when the editor takes over: 8px between blocks and none at the edges, lists indented
-   1.25rem with 4px between items, and text at most 640px wide. The .composer-tiptap rules above
-   space blocks for the chat composer; these win over them. */
+   same box as the read-only view, so nothing moves when the editor takes over. Each block has the
+   read-only view's margins: Streamdown's classes (headings mt-6 mb-2, quotes and code blocks my-4,
+   rules my-6), markdown.tsx's MARKDOWN_RHYTHM (paragraphs my-2, tables my-3, none at the edges
+   and at a list item's edges) and Streamdown's space-y-4 root (16px below each top-level block
+   without its own margin, such as a list). Two neighbours' margins merge into the larger, there as
+   here: 8px between paragraphs, 24px above a heading and 8px below it, 16px around quotes, code
+   blocks and after a list, 24px around rules. Lists are indented 1.25rem with 4px between items,
+   and text is at most 640px wide. The .composer-tiptap rules above space blocks for the chat
+   composer; these win over them. */
 .description-editor.composer-tiptap > * {
+  margin-block: 0 16px;
+}
+
+.description-editor.composer-tiptap :where(blockquote, li:not([data-checked])) > * {
   margin-block: 0;
 }
 
-.description-editor.composer-tiptap > * + * {
-  margin-top: 8px;
+.description-editor.composer-tiptap > p,
+.description-editor.composer-tiptap :where(blockquote, li:not([data-checked])) > p {
+  margin-block: 8px;
+}
+
+.description-editor.composer-tiptap > :is(h1, h2, h3, h4, h5, h6),
+.description-editor.composer-tiptap
+  :where(blockquote, li:not([data-checked]))
+  > :is(h1, h2, h3, h4, h5, h6) {
+  margin-block: 24px 8px;
+}
+
+.description-editor.composer-tiptap > :is(blockquote, .description-code-block),
+.description-editor.composer-tiptap
+  :where(blockquote, li:not([data-checked]))
+  > :is(blockquote, .description-code-block) {
+  margin-block: 16px;
+}
+
+.description-editor.composer-tiptap > hr,
+.description-editor.composer-tiptap :where(blockquote, li:not([data-checked])) > hr {
+  margin-block: 24px;
+}
+
+/* Markdown kept as written (below) is most often a table, which the read-only view spaces 12px. */
+.description-editor.composer-tiptap > .description-raw {
+  margin-block: 12px;
+}
+
+/* A list inside a list item sits 4px below its item's text, as in the read-only view. */
+.description-editor.composer-tiptap :where(li:not([data-checked])) > :where(ul, ol) {
+  margin-block: 0.25rem 0;
+}
+
+.description-editor.composer-tiptap li:not([data-checked]) > :first-child {
+  margin-top: 0;
+}
+
+.description-editor.composer-tiptap li:not([data-checked]) > :is(:last-child, :has(+ :is(ul, ol))) {
+  margin-bottom: 0;
+}
+
+.description-editor.composer-tiptap > :first-child {
+  margin-top: 0;
+}
+
+.description-editor.composer-tiptap > :last-child {
+  margin-bottom: 0;
 }
 
 .description-editor.composer-tiptap :is(ul, ol) {
@@ -567,13 +622,6 @@
 
 .description-editor.composer-tiptap li + li {
   margin-top: 0.25rem;
-}
-
-.description-editor.composer-tiptap
-  :is(blockquote, li:not([data-checked]))
-  > *
-  + :is(p, pre, blockquote, div, h1, h2, h3, h4, h5, h6, hr) {
-  margin-top: 8px;
 }
 
 .description-editor :is(p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote) {

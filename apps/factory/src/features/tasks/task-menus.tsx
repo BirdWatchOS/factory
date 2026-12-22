@@ -28,7 +28,7 @@ import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/co
 import { useQuery } from "@tanstack/react-query";
 import { CheckIcon, PlusIcon, TagIcon, UserRoundIcon, UserRoundXIcon } from "lucide-react";
 import { matchSorter } from "match-sorter";
-import { type ReactElement, type ReactNode, type RefObject, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, type RefObject, useState } from "react";
 
 import { ActorName, authorDisplay } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
@@ -45,6 +45,7 @@ import {
   type TaskStatus,
 } from "~/lib/board";
 
+import { useMenuFocus } from "./menu-focus";
 import { type TaskFields, useSetLabels, useUpdateTask } from "./mutations";
 import { taskQueries } from "./queries";
 import { keepRowFocus, rowLink, type TaskMenu, taskTargetKey, useTaskKeyTarget } from "./task-keys";
@@ -107,18 +108,8 @@ export function stopTriggerTypeahead(
   if (skipsTriggerTypeahead(event)) event.preventBaseUIHandler?.();
 }
 
-/** Where focus goes when a menu closes: an element, or true for its trigger. */
+/** Where a menu wants focus when it closes: an element, true for its trigger, or false for none. */
 export type MenuFinalFocus = () => HTMLElement | boolean;
-
-/**
- * Where focus goes when a menu closes by default: back to the button that opened it, by name, so
- * a menu opened by its key (L) or one whose button was drawn again still gives focus back to it,
- * never to whatever had focus last on the page (the top bar's Back). True (Base UI's own choice)
- * once the button is gone.
- */
-export function triggerFocus(trigger: HTMLElement | null): HTMLElement | boolean {
-  return trigger?.isConnected ? trigger : true;
-}
 
 /**
  * Whether Enter in a menu's filter box should do nothing: text is typed and no row matches it.
@@ -173,13 +164,14 @@ export function OptionMenu({
   placeholder: string;
   align?: "start" | "center" | "end";
   empty?: string;
-  /** Where focus goes when it closes; its trigger by default. */
+  /** Where focus goes when it closes; its trigger by default (see menu-focus.ts). */
   finalFocus?: MenuFinalFocus | undefined;
   /**
    * An option made from what is typed, listed last when no option has that value; or why the
-   * text makes none, shown in place of the list.
+   * text makes none, shown in place of the list. `entered` is true once Enter was pressed on
+   * text that nothing matches, until the text changes.
    */
-  create?: ((query: string) => MenuOption | { error: string } | null) | undefined;
+  create?: ((query: string, entered: boolean) => MenuOption | { error: string } | null) | undefined;
   /**
    * Where the menu opens, and what it lines up with: the bar for changing many tasks opens its
    * menus above itself at phone width, as wide as the screen, like a bottom sheet.
@@ -188,11 +180,21 @@ export function OptionMenu({
   anchor?: RefObject<HTMLElement | null> | undefined;
 }) {
   const [query, setQuery] = useState("");
+  const [entered, setEntered] = useState(false);
   const [innerOpen, setInnerOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
   const shown = open ?? innerOpen;
+  const {
+    triggerRef,
+    popupRef,
+    pressed,
+    finalFocus: returnFocus,
+  } = useMenuFocus(shown, { fallback: true, target: finalFocus });
+  const changeQuery = (next: string) => {
+    setQuery(next);
+    setEntered(false);
+  };
   const setOpen = (next: boolean) => {
-    if (!next) setQuery("");
+    if (!next) changeQuery("");
     setInnerOpen(next);
     onOpenChange?.(next);
   };
@@ -200,7 +202,7 @@ export function OptionMenu({
   const matched = query.trim()
     ? matchSorter([...options], query.trim(), { keys: ["label", "keywords"] })
     : [...options];
-  const made = create && query.trim() ? create(query.trim()) : null;
+  const made = create && query.trim() ? create(query.trim(), entered) : null;
   const refused = made && "error" in made ? made.error : null;
   const extra =
     made && !("error" in made) && !options.some((option) => option.value === made.value)
@@ -218,7 +220,10 @@ export function OptionMenu({
       isItemEqualToValue={(a, b) => a.value === b.value}
       itemToStringLabel={(option) => option.label}
       items={items}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        if (next) pressed();
+        setOpen(next);
+      }}
       onValueChange={pick}
       open={shown}
       value={selected}
@@ -230,18 +235,20 @@ export function OptionMenu({
         align={align}
         aria-label={label}
         className={POPUP_CLASS}
-        finalFocus={finalFocus ?? (() => triggerFocus(triggerRef.current))}
+        finalFocus={returnFocus}
         initialFocus={menuInitialFocus}
+        ref={popupRef}
         {...(side ? { side } : {})}
         {...(anchor ? { anchor } : {})}
       >
         <ComboboxSearchInput
           aria-label={`Filter ${label.toLowerCase()}`}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => changeQuery(event.target.value)}
           onKeyDown={(event) => {
             if (keepsTypedText(event, query, filtered.length)) {
               event.preventDefault();
               event.preventBaseUIHandler();
+              setEntered(true);
               return;
             }
             const hit = optionForFilterKey(options, query, event);
@@ -689,7 +696,12 @@ export function LabelsMenu({
 }) {
   const setLabels = useSetLabels();
   const [query, setQuery] = useState("");
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const {
+    triggerRef,
+    popupRef,
+    pressed,
+    finalFocus: returnFocus,
+  } = useMenuFocus(open, { fallback: true });
   const shown = visibleLabels(root.labels);
   // The labels on the board's 200 most recently changed tasks; loaded once the menu opens. A
   // label only older tasks carry is not listed: typing it offers Create label.
@@ -747,7 +759,8 @@ export function LabelsMenu({
       items={[...options, ...createRow]}
       multiple
       onOpenChange={(next) => {
-        if (!next) setQuery("");
+        if (next) pressed();
+        else setQuery("");
         onOpenChange(next);
       }}
       onValueChange={pick}
@@ -787,8 +800,9 @@ export function LabelsMenu({
         align="start"
         aria-label="Labels"
         className={POPUP_CLASS}
-        finalFocus={() => triggerFocus(triggerRef.current)}
+        finalFocus={returnFocus}
         initialFocus={menuInitialFocus}
+        ref={popupRef}
       >
         <ComboboxSearchInput
           aria-label="Filter labels"
