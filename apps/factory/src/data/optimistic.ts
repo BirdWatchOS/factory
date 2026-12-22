@@ -948,10 +948,11 @@ function forgetMovedTask(board: string, id: string): void {
 const summariesWithRoot = new WeakMap<Summary, { root: MessageView; summary: Summary }>();
 
 /**
- * A moved task's summary with its newest loaded root (a thread's, such as the task open in the
- * side panel). The same summary object for the same two, so the rows read from the cache stay the
- * same until the cache changes: the Tasks list reads them through useSyncExternalStore, and a new
- * object on every read makes React render again and again (error #185).
+ * A moved task's summary with its newest loaded root: any other copy the cache still holds, such
+ * as the task's thread (its side panel, open or closed in the last few minutes), the Inbox or a
+ * channel's thread list. The same summary object for the same two, so the rows read from the cache
+ * stay the same until the cache changes: the Tasks list reads them through useSyncExternalStore,
+ * and a new object on every read makes React render again and again (error #185).
  */
 function withRoot(summary: Summary, root: MessageView): Summary {
   if (root === summary.root) return summary;
@@ -1192,12 +1193,14 @@ export function startRunEverywhere(
       : {}),
     ...(task.assignee === null ? { assignee: me.principal } : {}),
   };
-  if (change.status !== undefined || change.assignee !== undefined) {
-    patchTaskEverywhere(store, board, id, change, me, now);
-  }
+  // The run first, so the move carries it: a task that leaves every loaded list (Todo was loaded,
+  // In Progress was not) shows in its new group as the move left it, with the run.
   patchMessageEverywhere(store, board, id, (m) =>
     m.task ? { ...m, task: { ...m.task, run } } : m,
   );
+  if (change.status !== undefined || change.assignee !== undefined) {
+    patchTaskEverywhere(store, board, id, change, me, now);
+  }
 }
 
 /** Counts a new task everywhere: task lists and the sidebar's task counts. */

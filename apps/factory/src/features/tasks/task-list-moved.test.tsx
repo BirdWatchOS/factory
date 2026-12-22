@@ -1,6 +1,7 @@
-// The Tasks list when the task open in the side panel moves into a status group that was empty
-// and hidden: the new group shows the task at once, from the change's data, without a loop of
-// renders (React error #185, "Maximum update depth exceeded").
+// The Tasks list when a task moves into a status group that was empty and hidden while another
+// copy of it is loaded (its thread, open in the side panel or closed a moment ago): the new group
+// shows the task at once, from the change's data, without a loop of renders (React error #185,
+// "Maximum update depth exceeded").
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -46,7 +47,8 @@ vi.mock("~/data/queries", () => ({ useMe: () => ({ actor: "user:ana", principal:
 vi.mock("./task-row", () => ({
   TaskRow: ({ summary }: { summary: TaskSummary }) => (
     <a data-task-row="">
-      {summary.title} ({summary.root.task?.status})
+      {summary.title} ({summary.root.task?.status}
+      {summary.root.task?.run ? `, run ${summary.root.task.run.state}` : ""})
     </a>
   ),
 }));
@@ -195,6 +197,18 @@ function group(key: TaskStatus, count: number): TaskListGroup {
   return { kind: "status", key, label: labels[key] ?? key, count, collapsedAtFirst: false };
 }
 
+const startingRun = {
+  id: "pending",
+  state: "starting" as const,
+  outcome: null,
+  sender: me.principal,
+  actor: `${me.principal}+task-run`,
+  host: "machine" as const,
+  startedAt: NOW,
+  endedAt: null,
+  seenAt: null,
+};
+
 describe("a task moving into a status group that was empty", () => {
   it("shows the open task in the new group at once, without a loop of renders", async () => {
     const { queryClient } = tasksPage(["102"], ["102"]);
@@ -208,33 +222,39 @@ describe("a task moving into a status group that was empty", () => {
     expect(html).toContain("Task 102 (in_progress)");
   });
 
-  it("does the same for Send to agent's move to In Progress", async () => {
+  it("does the same when the task's thread is still loaded but no panel is open", async () => {
+    // A task panel closed a moment ago: its thread stays in the cache for a few minutes.
     const { queryClient } = tasksPage(["102"], ["102"]);
     await startWrite(queryClient, (store) =>
-      startRunEverywhere(
-        store,
-        "main",
-        "102",
-        {
-          id: "pending",
-          state: "starting",
-          outcome: null,
-          sender: me.principal,
-          actor: `${me.principal}+task-run`,
-          host: "machine",
-          startedAt: NOW,
-          endedAt: null,
-          seenAt: null,
-        },
-        me,
-        NOW,
-      ),
+      patchTaskEverywhere(store, "main", "102", { status: "in_progress" }, me, NOW),
+    );
+    let html = "";
+    expect(() => {
+      html = render(queryClient, [group("in_progress", 1)], null);
+    }).not.toThrow();
+    expect(html).toContain("Task 102 (in_progress)");
+  });
+
+  it("does the same for Send to agent's move to In Progress, with the starting run", async () => {
+    const { queryClient } = tasksPage(["102"], ["102"]);
+    await startWrite(queryClient, (store) =>
+      startRunEverywhere(store, "main", "102", startingRun, me, NOW),
     );
     let html = "";
     expect(() => {
       html = render(queryClient, [group("in_progress", 1)], "102");
     }).not.toThrow();
-    expect(html).toContain("Task 102 (in_progress)");
+    expect(html).toContain("Task 102 (in_progress, run starting)");
+  });
+
+  it("shows the starting run when no other copy of the task is loaded", async () => {
+    // Send from the row: no panel, no thread, and only Todo loaded.
+    const { queryClient } = tasksPage(["102"], []);
+    await startWrite(queryClient, (store) =>
+      startRunEverywhere(store, "main", "102", startingRun, me, NOW),
+    );
+    const html = render(queryClient, [group("in_progress", 1)], null);
+    expect(html).toContain("Task 102 (in_progress, run starting)");
   });
 
   it("does the same for a change to many tasks at once, each open in a thread", async () => {
