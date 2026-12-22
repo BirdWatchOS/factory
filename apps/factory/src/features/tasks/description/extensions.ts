@@ -19,7 +19,7 @@ import {
 } from "@tiptap/core";
 import CodeBlock from "@tiptap/extension-code-block";
 import Image, { type ImageOptions } from "@tiptap/extension-image";
-import { TaskItem, TaskList } from "@tiptap/extension-list";
+import { BulletList, TaskItem, TaskList } from "@tiptap/extension-list";
 import Paragraph from "@tiptap/extension-paragraph";
 import { Placeholder } from "@tiptap/extensions";
 import { Markdown } from "@tiptap/markdown";
@@ -488,6 +488,48 @@ function createTaskReferenceLook(statusOf: TaskStatusOf) {
   });
 }
 
+// ---------- lists next to lists ----------
+
+/** Lists whose items Markdown marks with a bullet: bullets and checklists. */
+const BULLET_LISTS = new Set(["bulletList", "taskList"]);
+/** The bullet each list was written with, by the list's node as it was serialized. */
+const listBullets = new WeakMap<object, "-" | "*">();
+
+/**
+ * A bullet list or checklist as Markdown, each item marked "-", or "*" when the list comes right
+ * after another bullet list or checklist marked "-". Markdown reads two lists with the same bullet
+ * and only a blank line between them as one list ("- a", "", "- [ ] b" is one list of two
+ * items), so the read-only view, the board's MCP server and any other Markdown reader would see
+ * one list where the editor has two; a change of bullet ends a list everywhere.
+ */
+export function renderBulletList(
+  node: JSONContent,
+  h: { renderChildren: (nodes: JSONContent[], separator?: string) => string },
+  context: { previousNode?: unknown } | undefined,
+): string {
+  if (!node.content) return "";
+  const previous = context?.previousNode;
+  const after =
+    typeof previous === "object" &&
+    previous !== null &&
+    BULLET_LISTS.has(String((previous as JSONContent).type))
+      ? (listBullets.get(previous) ?? "-")
+      : null;
+  const bullet = after === "-" ? "*" : "-";
+  listBullets.set(node, bullet);
+  const markdown = h.renderChildren(node.content, "\n");
+  // Items start their lines; everything inside an item is indented under it.
+  return bullet === "-" ? markdown : markdown.replace(/^- /gm, "* ");
+}
+
+const DescriptionBulletList = BulletList.extend({
+  renderMarkdown: renderBulletList,
+});
+
+const DescriptionTaskList = TaskList.extend({
+  renderMarkdown: renderBulletList,
+});
+
 /**
  * Paragraphs whose only content is an image stay paragraphs that hold the image. TipTap's own
  * parser turns them into a bare image, for editors whose images are blocks; here images are
@@ -564,6 +606,7 @@ export function descriptionExtensions(config: DescriptionExtensionConfig): Exten
       underline: false,
       codeBlock: false,
       paragraph: false,
+      bulletList: false,
       link: {
         openOnClick: false,
         autolink: true,
@@ -573,7 +616,8 @@ export function descriptionExtensions(config: DescriptionExtensionConfig): Exten
     }),
     DescriptionParagraph,
     DescriptionCodeBlock,
-    TaskList,
+    DescriptionBulletList,
+    DescriptionTaskList,
     TaskItem.configure({ nested: true }),
     FileImage.configure({ carried: config.carried ?? null, source: config.imageSource ?? null }),
     UploadPlaceholder,

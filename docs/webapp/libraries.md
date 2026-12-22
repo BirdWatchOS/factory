@@ -40,7 +40,7 @@ come from the workspace and installed `package.json` files (read 2026-12-16; `th
 | `react-zoom-pan-pinch`                                                               | 4.4.0        | MIT          | Zoom, pan and pinch in the image viewer (`features/files/media-viewer.tsx`).                                                |
 | `@tiptap/extension-list`, `@tiptap/extension-image`, `@tiptap/extension-bubble-menu` | 3.35.2       | MIT          | The task description editor's checklists, inline images and the toolbar over selected text (`features/tasks/description/`). |
 | `node-diff3`                                                                         | 4.0.0        | MIT          | The three-way merge of two edits of a task description (`features/tasks/description/merge.ts`).                             |
-| `diff` (jsdiff)                                                                      | 9.0.0        | BSD-3-Clause | Words added and removed in the description's Compare and History views.                                                     |
+| `diff` (jsdiff)                                                                      | 9.0.0        | BSD-3-Clause | Words added and removed in the description's Compare view, and the blocks added and removed in its History.                 |
 
 The two fonts are under the SIL Open Font License, and they ship inside the build, so they
 belong in `THIRD_PARTY_NOTICES.md`.

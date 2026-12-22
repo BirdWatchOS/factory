@@ -1,8 +1,12 @@
 // A code block in the description editor, drawn in Streamdown's frame (the language row, Download
 // and Copy, line numbers) like the read-only view's, so the editor swaps in without the block
 // changing height (packages/ui/src/components/code-block-frame.tsx). Only the code is editable.
-// A block whose lines are wider than it scrolls sideways. In the editor the keyboard scrolls it
-// with the caret: Tab reaches the editor itself first (its root is the tab stop), and the arrow
+// A block whose lines are wider than it scrolls sideways, and only its code moves: the pre is the
+// scroller, beside the line numbers, so the numbers stay put, as in the read-only view and a file's
+// card. The `.composer-tiptap pre` rule in chat.css already makes the pre scroll (the editor's root
+// has that class); the classes below (the body clips, the pre may shrink and scrolls) say the same
+// here, so the layout does not rest on that rule alone. In the editor the keyboard scrolls
+// the code with the caret: Tab reaches the editor itself first (its root is the tab stop), and the arrow
 // keys move the caret along a long line. The block is also a named region, as in the read-only
 // view (scroll-region.ts), with a tab stop only while the editor does not have focus. That stop is
 // there for axe's scrollable-region-focusable check, and for Shift+Tab from after the editor,
@@ -23,6 +27,7 @@ import {
   markScrollRegion,
   measureScrolls,
 } from "@birdwatch/factory-ui/src/components/scroll-region";
+import { cn } from "@birdwatch/factory-ui/src/lib/utils";
 import type { Editor } from "@tiptap/core";
 import { NodeViewContent, NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
 import {
@@ -117,18 +122,23 @@ export function CodeBlockView({ node, editor, getPos }: ReactNodeViewProps) {
         <CodeBlockTop code={code} language={language} />
       </div>
       <div
-        className={CODE_BLOCK_BODY_CLASS}
+        className={cn(CODE_BLOCK_BODY_CLASS, "overflow-x-clip")}
         data-language={language}
         data-streamdown="code-block-body"
         ref={body}
         {...regionProps}
       >
-        {/* The lines never wrap, as in the read-only view: a long line scrolls the body. */}
+        {/* The lines never wrap, as in the read-only view: a long line scrolls the pre. */}
         <div className="flex">
           <span className="contents" contentEditable={false} suppressContentEditableWarning>
             <CodeLineNumbers count={codeLineCount(code)} />
           </span>
-          <pre className="flex-1" ref={pre} style={{ whiteSpace: "pre" }} {...regionProps}>
+          <pre
+            className="min-w-0 flex-1 overflow-x-auto"
+            ref={pre}
+            style={{ whiteSpace: "pre" }}
+            {...regionProps}
+          >
             <NodeViewContent<"code"> as="code" style={{ whiteSpace: "pre" }} />
           </pre>
         </div>

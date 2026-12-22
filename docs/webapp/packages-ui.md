@@ -60,7 +60,10 @@ path), `PlainMarkdown` and `isPlainText` (the fast path for text with no Markdow
 [libraries.md](./libraries.md#streamdown-markdown). `markdown-code.ts` is the code highlighter
 that loads `@streamdown/code` on its first use, and waits offline. `code-block-frame.tsx` draws
 Streamdown's code block frame (the language row, Download and Copy, line numbers in the code's
-font) for the task description editor's code blocks, so they match the read-only view.
+font) for the task description editor's code blocks, so they match the read-only view. A wide
+line scrolls only the code: in the read-only view the block's body scrolls and each line number
+sticks to its start edge (`chat.css`); in the editor the code's `pre` scrolls beside the column of
+numbers, and the body around them clips instead of scrolling.
 `scroll-region.ts` makes a code block that scrolls sideways reachable by keyboard: while its lines
 are wider than the block, the element that scrolls gets `tabindex="0"`, the region role and a name
 such as "Code, ts", and it loses them once the lines fit. `RichMarkdown` marks Streamdown's code
