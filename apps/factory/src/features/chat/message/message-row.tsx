@@ -4,7 +4,7 @@
 // pointer shows its hover color while the list scrolls and gets the toolbar once the pointer
 // moves or the scroll settles (scroll-hover.ts). The toolbar floats above the row when there is
 // room, and otherwise stays whole in sight inside the list, clear of the row's name line and time
-// (toolbar-place.ts). ArrowUp and ArrowDown move between rows;
+// when it can (toolbar-place.ts). ArrowUp and ArrowDown move between rows;
 // E edits your message, T opens its thread. The editor (Tiptap) loads only when you edit.
 // After t3code@cba2f06 apps/web/src/components/chat/MessagesTimeline.tsx (row frame, hover
 // actions, grouped rows).
@@ -20,11 +20,13 @@ import {
   type FocusEvent,
   type KeyboardEvent,
   type PointerEvent,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { ActorName, authorDisplay, nameText, namesLoading } from "~/components/actor-name";
 import { Avatar } from "~/components/avatar";
@@ -53,7 +55,6 @@ import {
   FIRST_ROW_PLACE,
   measureToolbarPlace,
   roomAfterScroll,
-  type ToolbarMeasure,
   type ToolbarPlace,
 } from "./toolbar-place";
 
@@ -148,10 +149,10 @@ export function MessageRow({
       setPopupOpen(false);
     }
   }
-  // Where the toolbar floats: measured a frame after it mounts, from the room around the row on
-  // screen, so it stays whole in sight (under the context strip, inside the list) and clear of the
-  // row's name line and buttons (toolbar-place.ts). Measured again each time it mounts, and moved
-  // on as the list scrolls while it shows.
+  // Where the toolbar floats: measured when it mounts, before paint, from the room around the row
+  // on screen, so it stays whole in sight (under the context strip, inside the list) and clear of
+  // the row's name line and small controls (toolbar-place.ts). Measured again each time it mounts,
+  // and moved on as the list scrolls while it shows.
   const [measuredPlace, setMeasuredPlace] = useState<ToolbarPlace | null>(null);
   if (!tools && measuredPlace !== null) setMeasuredPlace(null);
   const place = measuredPlace ?? (first ? FIRST_ROW_PLACE : "above");
@@ -209,28 +210,33 @@ export function MessageRow({
     });
     return () => window.cancelAnimationFrame(frame);
   }, [editing, actions.coarsePointer]);
-  useEffect(() => {
-    if (!tools) return;
-    let measured: ToolbarMeasure | null = null;
+  // Runs when the toolbar mounts, before paint, so it never shows a frame in its first place
+  // (FIRST_ROW_PLACE, over the first row's time) and then jumps. Stable, so it runs once per mount.
+  const placeToolbar = useCallback((toolbar: HTMLDivElement | null) => {
+    const target = row.current;
+    let measured = toolbar && target ? measureToolbarPlace(target) : null;
+    if (measured === null) return;
+    const port = measured.port;
+    setMeasuredPlace(chooseToolbarPlace(measured.room));
     // The list scrolled while the toolbar shows (a tall row stays under the pointer): the toolbar
-    // moves on from the scroll offset alone, so it never slides under the strip or out of sight.
+    // moves on from the scroll offset alone, rendered at once (flushSync) so it moves in the same
+    // frame as the scroll and never shows a frame under the strip or out of sight.
     const onScroll = () => {
-      if (measured) setMeasuredPlace(chooseToolbarPlace(roomAfterScroll(measured)));
+      const current = measured;
+      if (current) flushSync(() => setMeasuredPlace(chooseToolbarPlace(roomAfterScroll(current))));
     };
-    // A frame later: focus scrolling (ArrowUp to a row off screen) moves the row after the focus
-    // event that showed the toolbar.
+    port.addEventListener("scroll", onScroll, { passive: true });
+    // Again a frame later: focus scrolling (ArrowUp to a row off screen) moves the row after the
+    // focus event that showed the toolbar.
     const frame = window.requestAnimationFrame(() => {
-      const target = row.current;
-      measured = target ? measureToolbarPlace(target) : null;
-      if (measured === null) return;
-      setMeasuredPlace(chooseToolbarPlace(measured.room));
-      measured.port.addEventListener("scroll", onScroll, { passive: true });
+      measured = row.current ? measureToolbarPlace(row.current) : null;
+      if (measured) setMeasuredPlace(chooseToolbarPlace(measured.room));
     });
     return () => {
       window.cancelAnimationFrame(frame);
-      measured?.port.removeEventListener("scroll", onScroll);
+      port.removeEventListener("scroll", onScroll);
     };
-  }, [tools]);
+  }, []);
   // Its list item paints past its own box while the toolbar shows (content-visibility clips it),
   // so the "above" toolbar is not cut off. Set on the item here, before paint, instead of a
   // :has() rule that every item of a long list would have to match.
@@ -481,6 +487,7 @@ export function MessageRow({
           onMarkedUnread={onMarkedUnread}
           onPopupChange={onPopupChange}
           place={place}
+          ref={placeToolbar}
         />
       ) : null}
       {actions.coarsePointer && settled ? (

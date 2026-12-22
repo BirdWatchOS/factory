@@ -106,6 +106,12 @@ describe("Avatar initials", () => {
     expect(avatarInitial("user:e2e-qa", null)).toBe("E");
     expect(avatarInitial("user:e2e-qa", NAMES_LOADING)).toBe("");
   });
+
+  it("takes the name its caller passes first, even while the board's people load", () => {
+    expect(avatarInitial("user:e2e-qa", null, "QA Tester")).toBe("Q");
+    expect(avatarInitial("user:e2e-qa", NAMES_LOADING, "QA Tester")).toBe("Q");
+    expect(avatarInitial("user:e2e-qa", names, " ")).toBe("Q");
+  });
 });
 
 describe("Avatar photos", () => {

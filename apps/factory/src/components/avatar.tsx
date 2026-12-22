@@ -82,16 +82,26 @@ export const PhotosContext = createContext<Readonly<Record<string, string>>>({})
 
 /**
  * Display names by actor (useActorNames), so a person's initial is their name's first letter
- * ("Q" for QA Tester), not their handle's ("E" for e2e-qa). The signed-in shell fills it
- * (app/(signed-in)/signed-in.tsx); without it an avatar shows the handle's first letter.
+ * ("Q" for QA Tester), not their handle's ("E" for e2e-qa). The board layout fills it with the
+ * board's people (app/(signed-in)/board/[board]/board-layout.tsx). Elsewhere it is empty: an
+ * avatar shows the first letter of the `name` its caller passes, or else of the handle.
  */
 export const AvatarNamesContext = createContext<ReadonlyMap<string, string> | null>(null);
 
-/** The letter a person's avatar shows: their display name's first, or their handle's. */
-export function avatarInitial(actor: string, names: ReadonlyMap<string, string> | null): string {
-  // While the people load, no letter: a handle's first letter would change into the name's.
-  if (names === NAMES_LOADING) return "";
-  const name = names?.get(actor)?.trim() || actorParts(actor).name.trim();
+/**
+ * The letter a person's avatar shows: the first of the name its caller passes, else of their
+ * display name, else of their handle.
+ */
+export function avatarInitial(
+  actor: string,
+  names: ReadonlyMap<string, string> | null,
+  displayName?: string,
+): string {
+  const given = displayName?.trim();
+  // While the board's people load, no letter: a handle's first letter would change into the
+  // name's.
+  if (!given && names === NAMES_LOADING) return "";
+  const name = given || names?.get(actor)?.trim() || actorParts(actor).name.trim();
   return Array.from(name)[0]?.toUpperCase() ?? "?";
 }
 
@@ -128,6 +138,7 @@ export function Avatar({
   kind = actorKind(actor),
   size = "md",
   label,
+  displayName,
   className,
 }: {
   actor: string;
@@ -135,11 +146,13 @@ export function Avatar({
   size?: AvatarSize;
   /** Set when the avatar stands alone; without it the avatar is hidden from screen readers. */
   label?: string;
+  /** The person's display name, when the caller has it: their initial comes from it. */
+  displayName?: string;
   className?: string;
 }) {
   const { name } = actorParts(actor);
   const bot = kind !== "person";
-  const initial = avatarInitial(actor, use(AvatarNamesContext));
+  const initial = avatarInitial(actor, use(AvatarNamesContext), displayName);
   const photo = photoOf(use(PhotosContext), actor, kind);
   return (
     <span

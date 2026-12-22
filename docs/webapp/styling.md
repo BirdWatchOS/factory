@@ -140,15 +140,22 @@ Do not add `text-[Npx]` classes or force heights on copied components.
 Chrome restyles every child of a parent whose last child changes, with all they hold, when the
 stylesheet has a rule that tests an element's place from the end (`:last-child`, `:only-child`,
 `:last-of-type`, `:nth-last-child()`) on an element other than the one the rule styles, such as
-`.a > :last-child > .b`. Tooltips, menus and popovers add their popup to the end of the body, so
-each one that opened or closed restyled the whole page: 50-60 ms on a 600-reply thread. A test of
-the styled element itself (`.a > :last-child`) is fine.
+`.a > :last-child > .b`. A test of the styled element itself (`.a > :last-child`) is fine.
 
 - `styles/selectors.test.ts` builds `app.css` with Tailwind and fails on such a rule.
 - Three corner rules of the copied `ComposerBanner` are such rules. They match nothing in the app,
-  so `app.css` leaves them out with `@source not inline(...)`.
-- On a page built like a 600-reply thread, opened as a file in headless Chrome, adding a `<div>` to
-  the body took 8-11 ms of style and layout with those rules and 0.1-0.6 ms without them.
+  so `app.css` leaves them out with `@source not inline(...)`. That costs nothing.
+- On a test page with the app as the body's last child, opened as a file in headless Chrome,
+  adding a `<div>` to the body took 10-22 ms of style and layout with those rules and about 1 ms or less
+  without them. The real page never has the app last: Next.js keeps its inline `<script>` tags in
+  the body and adds `<next-route-announcer>` after them. With those added to the same test page,
+  adding a `<div>` took about 1 ms or less even with the rules.
+
+**Open.** On dev, on a 600-reply thread, adding a tooltip (or a plain `<div>`) to the body costs
+about 50 ms of style work, and long scrolls drop frames when a tooltip opens or closes. The cause
+is still unknown; the three rules above are not it. Finding it needs a copy of the real page
+(`document.documentElement.outerHTML`, with the body's children in their real order) opened with
+the built CSS, then the CSS cut in halves until the cost goes.
 
 ## Chat text and the composer
 
@@ -177,7 +184,10 @@ actor ID. Agents and services share a bot icon on a rounded-square tile (8px rad
 Their name selects a stable tint from lime through fuchsia, avoiding error-like red and amber.
 
 A person's initial is the first letter of their display name ("Q" for QA Tester), not of their
-handle; until the board's people load, the circle shows no letter. Initials use weight 600,
+handle. On board pages the names come from the board's people (the board layout fills
+`AvatarNamesContext`), and until they load the circle shows no letter. Elsewhere (Settings, the
+chat, file pages) an avatar takes the name its caller passes (`displayName`: Settings → People,
+Account and the user menu do), or else the handle's first letter at once. Initials use weight 600,
 line-height 1 and cap-height trimming where supported. The 16, 20,
 24, 32 and 40px avatars use 10, 10, 11, 12 and 14px text. Stacks overlap by 6px, with a 2px
 ring matching `--row-bg` or the page background. They show up to three faces by default,

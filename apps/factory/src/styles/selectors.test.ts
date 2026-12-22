@@ -5,9 +5,8 @@
 // That shape is a test of an element's place from the end of its parent (:last-child, :only-child,
 // :last-of-type, :nth-last-child(...)) on an element other than the one the rule styles, such as
 // `.a > :last-child > .b`. Chrome then restyles every child of a parent whose last child changes,
-// with all they hold. Tooltips, menus and popovers add their popup to the end of the body, so on a
-// 600-reply thread each one that opened or closed cost 50-60 ms. A test of the styled element itself
-// (`.a > :last-child`) is fine.
+// with all they hold. That costs most when the changed parent is the body and the app is its last
+// child. A test of the styled element itself (`.a > :last-child`) is fine.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
