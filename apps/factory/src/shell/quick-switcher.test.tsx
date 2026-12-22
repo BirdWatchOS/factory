@@ -55,9 +55,9 @@ describe("Mod+K's Send to agent…", () => {
 
 describe("Mod+K's cut search list", () => {
   it("says how many matched in a polite status line, with the hint hidden at phone width", () => {
-    const html = renderToStaticMarkup(<SearchCutNote text="20 of 57 matching messages shown." />);
+    const html = renderToStaticMarkup(<SearchCutNote text="20 of 57 matches shown." />);
     expect(html).toContain('role="status"');
-    expect(html).toContain("20 of 57 matching messages shown.");
+    expect(html).toContain("20 of 57 matches shown.");
     expect(html).toContain('<span class="max-sm:hidden"> Add a word to narrow the search.</span>');
   });
 

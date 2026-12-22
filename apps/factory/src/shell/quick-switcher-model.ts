@@ -417,7 +417,7 @@ export const SWITCHER_CUT_HEIGHT = 32;
  */
 export function searchCutText(shown: number, total: number, capped = false): string | null {
   if (shown <= 0 || (total <= shown && !capped)) return null;
-  return `${shown} of ${total.toLocaleString("en-US")}${capped ? "+" : ""} matching messages shown.`;
+  return `${shown} of ${total.toLocaleString("en-US")}${capped ? "+" : ""} matches shown.`;
 }
 
 /**
