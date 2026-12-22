@@ -1,7 +1,10 @@
 // New standalone tasks, as in Linear: a title, a description, a status (Todo unless the caller
 // picks one), a priority, an assignee, blockers, labels and optional links to threads and tasks.
-// New linked task (a thread's or a task's Linked section) locks its root in. Failed drafts
-// survive closing. The description is the task description editor without autosave
+// New linked task (a thread's or a task's Linked section) locks its root in. A draft survives
+// closing, as in Linear: Escape, a click outside or the close button keep what was typed (a
+// prefilled title alone is not a draft), and the next New task (C) with the same links shows it
+// again; Discard throws it away. A refused
+// create's draft comes back the same way. The description is the task description editor without autosave
 // (description/new-task-description.tsx). Files pasted anywhere in the dialog or dropped on it
 // upload into the description; Create waits for uploads still running, then creates the task
 // with the files its text still shows.
@@ -140,6 +143,19 @@ const EMPTY: Draft = {
   files: [],
 };
 
+type DraftText = Pick<Draft, "title" | "description">;
+
+/**
+ * Whether a draft holds something to keep when the dialog closes: a title or a description, and
+ * not just what the form opened with (`start`, such as a New linked task's title).
+ */
+export function draftToKeep(draft: DraftText, start: DraftText): boolean {
+  const title = draft.title.trim();
+  const description = draft.description.trim();
+  if (title === "" && description === "") return false;
+  return title !== start.title.trim() || description !== start.description.trim();
+}
+
 /** The files a description's text still shows, of those uploaded into it. */
 export function filesInText(text: string, files: readonly string[]): string[] {
   return files.filter((id) => text.includes(`/api/files/${id}`));
@@ -217,7 +233,8 @@ export function NewTaskDialog({
   );
 }
 
-// A refused create restores the draft into this form, or into the next form with the same links.
+// The draft of a form that closed without creating (or whose create was refused), by its board
+// and links: the next form with the same links starts from it.
 const keptDrafts = new Map<string, Draft>();
 
 function NewTaskForm({
@@ -245,11 +262,10 @@ function NewTaskForm({
       mounted.current = false;
     };
   }, []);
-  const [draft, setDraft] = useState<Draft>(() => {
-    const failed = keptDrafts.get(draftKey);
-    keptDrafts.delete(draftKey);
-    return failed ?? { ...EMPTY, ...preset, title: prefill ?? "" };
-  });
+  // What the form opens with when no draft was kept: a closed form keeps a draft only when it
+  // differs from this.
+  const start: Draft = { ...EMPTY, ...preset, title: prefill ?? "" };
+  const [draft, setDraft] = useState<Draft>(() => keptDrafts.get(draftKey) ?? start);
   const [editorVersion, setEditorVersion] = useState(0);
   const [linkOpen, setLinkOpen] = useState(false);
   const [another, setAnother] = useState(false);
@@ -331,6 +347,7 @@ function NewTaskForm({
         ...(attachments.length > 0 ? { attachments } : {}),
       })
       .then((result) => {
+        keptDrafts.delete(draftKey);
         if (!another) {
           if (onCreated) onCreated(result.task.id);
           else void navigate({ to: ".", search: taskSearch(result.task.id) });
@@ -372,12 +389,29 @@ function NewTaskForm({
     if (waiting === 0) return;
     return uploads.whenSettled(tray, () => submit());
   }, [waiting, tray, submit]);
-  // Every way of closing (Cancel, Escape, a click outside, the close button) asks first while
-  // files upload.
+  // Every way of closing (Escape, a click outside, the close button) keeps the draft for the
+  // next New task, and asks first while files upload.
   const cancel = useStableCallback(() => {
-    if (uploads.list(tray).some(inFlight)) setConfirmDiscard(true);
-    else onOpenChange(false);
+    if (uploads.list(tray).some(inFlight)) {
+      setConfirmDiscard(true);
+      return;
+    }
+    const live = descriptionRef.current?.read();
+    const kept: Draft = live ? { ...draft, description: live.markdown, files: live.files } : draft;
+    if (draftToKeep(kept, start)) keptDrafts.set(draftKey, kept);
+    else keptDrafts.delete(draftKey);
+    onOpenChange(false);
   });
+  // Discard: the draft goes, and the next New task starts empty. While files upload, it asks.
+  const discard = () => {
+    keptDrafts.delete(draftKey);
+    onOpenChange(false);
+  };
+  const discardPressed = () => {
+    if (uploads.list(tray).some(inFlight)) setConfirmDiscard(true);
+    else discard();
+  };
+  const hasDraft = draftToKeep(draft, start);
   useEffect(() => {
     closeGuardRef.current = cancel;
     return () => {
@@ -629,9 +663,23 @@ function NewTaskForm({
             </Label>
           </div>
           <span className="hidden flex-1 sm:block" />
-          <Button size="default" type="button" variant="ghost" onClick={cancel}>
-            Cancel
-          </Button>
+          {/* Once the title or description differs from what the form opened with, closing
+              keeps the draft (Escape too): this button is the way to throw it away. */}
+          {hasDraft ? (
+            <Button
+              aria-label="Discard draft"
+              onClick={discardPressed}
+              size="default"
+              type="button"
+              variant="ghost"
+            >
+              Discard
+            </Button>
+          ) : (
+            <Button size="default" type="button" variant="ghost" onClick={cancel}>
+              Cancel
+            </Button>
+          )}
           <Button
             size="default"
             aria-busy={waiting > 0 || undefined}
@@ -655,10 +703,10 @@ function NewTaskForm({
       </form>
       <ConfirmDialog
         confirmLabel="Discard"
-        description="The files still uploading are canceled, and the task isn't created."
+        description="The files still uploading are canceled, and the draft is thrown away."
         onConfirm={() => {
           for (const item of uploads.list(tray)) if (inFlight(item)) uploads.remove(item.localId);
-          onOpenChange(false);
+          discard();
         }}
         onOpenChange={setConfirmDiscard}
         open={confirmDiscard}

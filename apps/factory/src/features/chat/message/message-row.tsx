@@ -164,7 +164,10 @@ export function MessageRow({
   const excerpt = deleted
     ? "This message was deleted."
     : [titleOf(message.text).slice(0, 140), attachmentsLabel(files)].filter(Boolean).join(", ");
-  const label = `${author.name}${author.via ? ` via ${author.via}` : ""}, ${pending ? "sending" : clock}: ${excerpt}`;
+  // Who wrote it and when: its row's name begins with it, and its code blocks' regions are named
+  // after it, "Code, ts, Maya, 10:42" (scroll-region.ts), so two replies' blocks differ.
+  const byline = `${author.name}${author.via ? ` via ${author.via}` : ""}, ${pending ? "sending" : clock}`;
+  const label = `${byline}: ${excerpt}`;
   const canEdit = actions.canEdit(message);
   const canOpenThread = actions.kind === "channel" && message.re === null && !pending;
   // Claims the row's letter keys, so typing them on a focused row does not jump to the composer.
@@ -447,7 +450,7 @@ export function MessageRow({
         ) : editing ? (
           <MessageEditor message={message} onDone={actions.stopEditing} />
         ) : hideBody ? null : (
-          <div className={cn("text-sm", pending && PENDING_BODY_CLASS)}>
+          <div className={cn("text-sm", pending && PENDING_BODY_CLASS)} data-code-place={byline}>
             {collapsible ? (
               <CollapsibleBody>
                 <MessageText

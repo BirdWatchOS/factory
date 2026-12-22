@@ -22,7 +22,7 @@ vi.mock("~/data/queries", () => ({
 }));
 vi.mock("./mutations", () => ({
   useUpdateTask: () => vi.fn(),
-  useSetLabels: () => ({ mutate: vi.fn() }),
+  useSetLabels: () => vi.fn(),
 }));
 vi.mock("~/lib/router", () => ({
   Link: ({
