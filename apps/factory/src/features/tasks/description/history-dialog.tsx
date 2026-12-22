@@ -97,9 +97,10 @@ function MarkedVersion({
           <Mark
             className={cn(
               "-mx-1.5 block rounded-md border-s-2 px-1.5 py-0.5 no-underline",
+              // --row-bg repeats the tint for a code block's line numbers (chat.css).
               mark === "added"
-                ? "border-success bg-success/10"
-                : "border-destructive bg-destructive/10",
+                ? "border-success bg-success/10 [--row-bg:color-mix(in_oklab,var(--success)_10%,transparent)]"
+                : "border-destructive bg-destructive/10 [--row-bg:color-mix(in_oklab,var(--destructive)_10%,transparent)]",
             )}
             // oxlint-disable-next-line react/no-array-index-key -- a run's place is its identity
             key={index}

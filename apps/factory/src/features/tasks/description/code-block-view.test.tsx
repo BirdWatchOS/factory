@@ -1,6 +1,8 @@
 // The description editor's code block: a wide line scrolls only the code, and the line numbers
 // beside it stay put. No DOM package is installed, so the node view's markup is drawn with
-// react-dom/server and its classes are checked.
+// react-dom/server and its classes are checked. The `.composer-tiptap pre` rule in chat.css also
+// makes the pre scroll; a class check cannot see that rule, so a change to it needs a look in a
+// browser.
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 

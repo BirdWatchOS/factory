@@ -2,8 +2,10 @@
 // and Copy, line numbers) like the read-only view's, so the editor swaps in without the block
 // changing height (packages/ui/src/components/code-block-frame.tsx). Only the code is editable.
 // A block whose lines are wider than it scrolls sideways, and only its code moves: the pre is the
-// scroller, beside the line numbers, and the body around them clips instead of scrolling, so the
-// numbers stay put, as in the read-only view and a file's card. In the editor the keyboard scrolls
+// scroller, beside the line numbers, so the numbers stay put, as in the read-only view and a file's
+// card. The `.composer-tiptap pre` rule in chat.css already makes the pre scroll (the editor's root
+// has that class); the classes below (the body clips, the pre may shrink and scrolls) say the same
+// here, so the layout does not rest on that rule alone. In the editor the keyboard scrolls
 // the code with the caret: Tab reaches the editor itself first (its root is the tab stop), and the arrow
 // keys move the caret along a long line. The block is also a named region, as in the read-only
 // view (scroll-region.ts), with a tab stop only while the editor does not have focus. That stop is
