@@ -19,15 +19,19 @@ vi.mock("react-hotkeys-hook", () => ({
     hotkeys.push({ keys, run, options }),
 }));
 
+import { noteBoardChange } from "~/data/board-change";
+
 import { fakeToasts } from "./fake-toasts";
 import {
   CHANGE_NOTICE_ID_PREFIX,
   createUndo,
   endTaskChange,
+  leaveUndoPage,
   type PendingNotice,
   runLatestUndo,
   showUndoNotice,
   startTaskChange,
+  UNDO_KEY_MS,
   UNDO_NOTICE_MIN_MS,
   type UndoOutcome,
   useUndoKey,
@@ -378,14 +382,60 @@ describe("the change notice", () => {
     vi.useFakeTimers();
     const { answer } = slowUndoneChange();
     const toast = fakeToasts.list()[0]!;
-    // Its time ran out: Mod+Z ends with it, but the button still works while it fades out.
+    // Its time ran out: the button still works while it fades out.
     fakeToasts.manager.close(toast.id);
-    expect(runLatestUndo()).toBe(false);
     toast.actionProps!.onClick!(undefined as never);
     expect(fakeToasts.titles()).toEqual(["Undoing the change to #163…"]);
+    // The Undo ran: Mod+Z has nothing left to undo.
+    expect(runLatestUndo()).toBe(false);
     answer();
     await vi.advanceTimersByTimeAsync(UNDO_NOTICE_MIN_MS);
     expect(fakeToasts.titles()).toEqual(["Undid the change to #163."]);
+  });
+
+  it("keeps Mod+Z after the notice closed, for a minute, and shows the notice again", async () => {
+    vi.useFakeTimers();
+    const { answer } = slowUndoneChange();
+    fakeToasts.manager.close(fakeToasts.list()[0]!.id);
+    expect(fakeToasts.titles()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(UNDO_KEY_MS - 1000);
+    expect(runLatestUndo()).toBe(true);
+    expect(fakeToasts.titles()).toEqual(["Undoing the change to #163…"]);
+    expect(runLatestUndo()).toBe(false);
+    answer();
+    await vi.advanceTimersByTimeAsync(UNDO_NOTICE_MIN_MS);
+    expect(fakeToasts.titles()).toEqual(["Undid the change to #163."]);
+  });
+
+  it("ends Mod+Z a minute after the change once its notice has closed", async () => {
+    vi.useFakeTimers();
+    const undo = vi.fn();
+    const change = startTaskChange(undo);
+    change.show({ type: "success", title: "Moved #12 to Done" });
+    // The notice still shows when the minute is up (the pointer rests on it): Mod+Z works until
+    // it closes.
+    await vi.advanceTimersByTimeAsync(UNDO_KEY_MS);
+    fakeToasts.manager.close(fakeToasts.list()[0]!.id);
+    expect(runLatestUndo()).toBe(false);
+    startTaskChange(undo).show({ type: "success", title: "Moved #13 to Done" });
+    fakeToasts.manager.close(fakeToasts.list()[0]!.id);
+    await vi.advanceTimersByTimeAsync(UNDO_KEY_MS);
+    expect(runLatestUndo()).toBe(false);
+    expect(undo).not.toHaveBeenCalled();
+  });
+
+  it("ends Mod+Z when the person leaves the page, once the notice has closed", () => {
+    const undo = vi.fn();
+    startTaskChange(undo).show({ type: "success", title: "Moved #12 to Done" });
+    // While the notice shows, its Undo still means this change.
+    leaveUndoPage();
+    fakeToasts.manager.close(fakeToasts.list()[0]!.id);
+    expect(runLatestUndo()).toBe(false);
+    startTaskChange(undo).show({ type: "success", title: "Moved #13 to Done" });
+    fakeToasts.manager.close(fakeToasts.list()[0]!.id);
+    leaveUndoPage();
+    expect(runLatestUndo()).toBe(false);
+    expect(undo).not.toHaveBeenCalled();
   });
 
   it("closes when a change without an Undo is made", () => {
@@ -393,6 +443,16 @@ describe("the change notice", () => {
     endTaskChange();
     expect(fakeToasts.titles()).toEqual([]);
     expect(runLatestUndo()).toBe(false);
+  });
+
+  it("ends Mod+Z when any other change is made, also after the notice closed", () => {
+    const undo = vi.fn();
+    startTaskChange(undo).show({ type: "success", title: "Moved #12 to Done" });
+    fakeToasts.manager.close(fakeToasts.list()[0]!.id);
+    // A blocker, a new task, a description edit, a post: each notes a board change.
+    noteBoardChange();
+    expect(runLatestUndo()).toBe(false);
+    expect(undo).not.toHaveBeenCalled();
   });
 
   it("holds an Undo result shown on its own until it closes", () => {

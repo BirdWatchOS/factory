@@ -7,6 +7,7 @@
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { useQueryClient } from "@tanstack/react-query";
 
+import { noteBoardChange } from "~/data/board-change";
 import { startRunEverywhere } from "~/data/optimistic";
 import { useMe } from "~/data/queries";
 import { runWrite } from "~/data/writes";
@@ -78,6 +79,8 @@ export function useSendRun(): (
       endedAt: null,
       seenAt: null,
     };
+    // A change of its own: Mod+Z no longer undoes the latest task change (data/board-change.ts).
+    noteBoardChange();
     try {
       const started = await runWrite(
         queryClient,
@@ -125,6 +128,7 @@ export function useStopRun(): (root: MessageView, run: Pick<RunSummary, "id">) =
   const queryClient = useQueryClient();
   const update = useUpdateTask();
   return async (root, run) => {
+    noteBoardChange();
     try {
       const answer = await runWrite(queryClient, undefined, () => taskRunApi.stop(run.id));
       refreshTaskRun(queryClient, root.id);

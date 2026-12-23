@@ -450,6 +450,39 @@ export function rowFocusStep(seen: RowFocusSeen): RowFocusStep {
 }
 
 /**
+ * Whether the row keepRowFocus puts focus on shows a focus ring: always when it stands in for the
+ * task's row; otherwise when the element that last held focus in the row's place showed one
+ * (`ring`, kept by ringAfterCheck). So the ring carries over to the row Undo brings back, also when
+ * the last input was a mouse press (the list was emptied with the mouse, then Mod+Z: browsers do
+ * not count a key with Mod as typing, so they would draw no ring).
+ */
+export function focusShowsRing(step: Pick<RowFocusStep, "standIn">, ring: boolean): boolean {
+  return step.standIn || ring;
+}
+
+/**
+ * Whether focus in the row's place shows a ring after one check: what the focused element shows
+ * (`shows`), unless focus is in the closing menu or on the bar (which is not the row's place) or
+ * nowhere (the element that had it just left the page), which keep the earlier answer.
+ */
+export function ringAfterCheck(
+  ring: boolean,
+  seen: Pick<RowFocusSeen, "closing" | "lost">,
+  shows: boolean,
+): boolean {
+  return seen.closing || seen.lost ? ring : shows;
+}
+
+/** Whether `element` shows a focus ring now (:focus-visible). */
+function showsRing(element: Element | null): boolean {
+  try {
+    return element?.matches(":focus-visible") ?? false;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Marks what takes focus when a change leaves no row in the list (rowFocusStep's fallback): the
  * Tasks list, and its empty state.
  */
@@ -469,8 +502,9 @@ function rowFocusFallback(): HTMLElement | null {
 
 /**
  * Focuses `element` with a visible ring, also after a mouse press: it stands in for a row the
- * change took away, and the keyboard goes on from there. (focusVisible is not in TypeScript's
- * DOM types yet; browsers without it show the ring as they decide.)
+ * change took away, or takes focus back from an element that showed a ring (focusShowsRing), and
+ * the keyboard goes on from there. (focusVisible is not in TypeScript's DOM types yet; browsers
+ * without it show the ring as they decide.)
  */
 function focusStandIn(element: HTMLElement): void {
   element.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
@@ -540,29 +574,40 @@ export function keepRowFocus(target: string, standInNow: HTMLElement | null = nu
   const start = rowLink(target);
   const index = start ? rowLinks().indexOf(start) : -1;
   let standIn: HTMLElement | null = standInNow;
+  const closingAt = (element: Element | null) =>
+    element?.closest(`[data-slot="combobox-popup"], [${ROW_FOCUS_HOLD}]`) != null;
+  const lostAt = (element: Element | null) => !element || element === document.body;
+  const first = document.activeElement;
+  let ring = ringAfterCheck(
+    false,
+    { closing: closingAt(first), lost: lostAt(first) },
+    showsRing(first),
+  );
   let tries = 0;
   const settle = () => {
     if (watch.signal.aborted) return;
     tries += 1;
     const active = document.activeElement;
     const row = shownRow(target);
-    const step = rowFocusStep({
-      closing: active?.closest(`[data-slot="combobox-popup"], [${ROW_FOCUS_HOLD}]`) != null,
-      lost: !active || active === document.body,
+    const seen = {
+      closing: closingAt(active),
+      lost: lostAt(active),
       onOwnRow: active !== null && (row?.contains(active) ?? false),
       onStandIn: standIn !== null && active === standIn,
       own: rowLink(target),
       links: rowLinks(),
       index,
       fallback: rowFocusFallback(),
-    });
+    };
+    const step = rowFocusStep(seen);
     if (step.done) {
       stop();
       return;
     }
+    ring = ringAfterCheck(ring, seen, showsRing(active));
     if (step.focus && step.focus !== active) {
       if (step.focus.hasAttribute(ROW_FOCUS_FALLBACK)) focusFallback(step.focus);
-      else if (step.standIn) focusStandIn(step.focus);
+      else if (focusShowsRing(step, ring)) focusStandIn(step.focus);
       else step.focus.focus({ preventScroll: true });
       step.focus.scrollIntoView({ block: "nearest" });
     }
@@ -571,6 +616,38 @@ export function keepRowFocus(target: string, standInNow: HTMLElement | null = nu
     else stop();
   };
   window.setTimeout(settle, 0);
+}
+
+/**
+ * After a button of the empty list changed the view or the filters (Show active tasks, Clear
+ * filters, Show all): the button went with the empty list, so focus goes to the new list's first
+ * row once it shows, else to the list itself (an empty list again, or rows that never came), so
+ * j, k and S go on from there and a screen reader reads the new list. `rows` says whether the new
+ * list has rows to wait for. `ring`: the press came from the keyboard, so focus shows its ring.
+ * Focus the person moved since stays where it is. Answers how to stop waiting.
+ */
+export function focusListAfterChange(rows: boolean, ring: boolean): () => void {
+  let tries = 0;
+  let timer: number | undefined;
+  const settle = () => {
+    tries += 1;
+    const active = document.activeElement;
+    const list = rowFocusFallback();
+    const free = !active || active === document.body || (list?.contains(active) ?? false);
+    if (!free) return;
+    const first = rows && list ? list.querySelector<HTMLElement>(ROW_LINKS) : null;
+    const target = first ?? (!rows || tries >= SETTLE_TRIES ? list : null);
+    if (!target) {
+      timer = window.setTimeout(settle, SETTLE_MS);
+      return;
+    }
+    if (target === list) focusFallback(target);
+    else if (ring) focusStandIn(target);
+    else target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "nearest" });
+  };
+  settle();
+  return () => window.clearTimeout(timer);
 }
 
 /** The toast viewports: the top toasts and the nearby ones. */

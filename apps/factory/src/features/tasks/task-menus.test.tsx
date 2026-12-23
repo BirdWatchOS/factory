@@ -33,6 +33,8 @@ vi.mock("~/features/chat/mutations", () => ({ useRemoveMutation: () => ({ mutate
 
 import {
   focusBeforeToast,
+  focusShowsRing,
+  ringAfterCheck,
   rowFocusAfterPick,
   type RowFocusSeen,
   rowFocusStep,
@@ -230,6 +232,21 @@ describe("menu keys", () => {
     });
   });
 
+  it("carries a focus ring over to the row that takes focus back", () => {
+    // The empty list showed a ring (it took focus after a change made with the mouse); Undo
+    // brings the row back while focus is nowhere for a moment: the row shows the ring too.
+    let ring = ringAfterCheck(false, { closing: false, lost: false }, true);
+    ring = ringAfterCheck(ring, { closing: false, lost: true }, false);
+    expect(focusShowsRing({ standIn: false }, ring)).toBe(true);
+    // Focus in the closing menu or on the bar says nothing about the row's place.
+    expect(ringAfterCheck(false, { closing: true, lost: false }, true)).toBe(false);
+    // A row clicked with the mouse shows none, so the row that follows it shows none either;
+    // a stand-in always does.
+    ring = ringAfterCheck(true, { closing: false, lost: false }, false);
+    expect(focusShowsRing({ standIn: false }, ring)).toBe(false);
+    expect(focusShowsRing({ standIn: true }, ring)).toBe(true);
+  });
+
   it("puts focus back where it was after Undo in a toast", () => {
     const element = (isConnected: boolean, inToast = false) =>
       ({
@@ -358,14 +375,29 @@ describe("labels menu", () => {
   });
 
   describe("where focus goes when a menu closes", () => {
-    type Fake = { name: string; isConnected: boolean; nodeName: string };
+    type Fake = {
+      name: string;
+      isConnected: boolean;
+      nodeName: string;
+      tabIndex: number;
+      querySelector: (selectors: string) => unknown;
+    };
     const returnFocus = menuReturnFocus<Fake>;
+    const noControls = () => null;
     const element = (name: string, isConnected = true): Fake => ({
       name,
       isConnected,
       nodeName: "A",
+      tabIndex: 0,
+      querySelector: noControls,
     });
-    const body: Fake = { name: "body", isConnected: true, nodeName: "BODY" };
+    const body: Fake = {
+      name: "body",
+      isConnected: true,
+      nodeName: "BODY",
+      tabIndex: -1,
+      querySelector: noControls,
+    };
     const filterBox = element("filter box");
     const inPopup = (el: Fake) => el === filterBox;
     const button = element("button");
@@ -385,6 +417,41 @@ describe("labels menu", () => {
       expect(returnFocus({ ...base, active: body, before: element("row link", false) })).toBe(
         button,
       );
+    });
+
+    it("never gives focus back to a region Base UI would hand it on from, such as the main region", () => {
+      // Rows picked with clicks left focus on the main region, then S opened the bar's menu:
+      // Base UI would give the region's focus to its first control, the top bar's Back.
+      const back = element("Back");
+      const main: Fake = {
+        name: "main",
+        isConnected: true,
+        nodeName: "DIV",
+        tabIndex: -1,
+        querySelector: () => back,
+      };
+      expect(returnFocus({ ...base, active: filterBox, before: main })).toBe(button);
+      const row = element("row link");
+      expect(returnFocus({ ...base, active: body, before: main, target: row })).toBe(row);
+      expect(
+        returnFocus({ ...base, active: body, before: main, target: null, fallback: false }),
+      ).toBe(false);
+      // Editable text (the description editor) takes it back.
+      const editor = { ...main, name: "editor", isContentEditable: true };
+      expect(returnFocus({ ...base, active: filterBox, before: editor })).toBe(editor);
+    });
+
+    it("gives focus back to a title Tab cannot reach that holds no control", () => {
+      // The task panel's title has focus after a rename, then S opened the Status menu.
+      const title: Fake = {
+        name: "title",
+        isConnected: true,
+        nodeName: "H2",
+        tabIndex: -1,
+        querySelector: noControls,
+      };
+      expect(returnFocus({ ...base, active: filterBox, before: title })).toBe(title);
+      expect(returnFocus({ ...base, active: body, before: title })).toBe(title);
     });
 
     it("keeps focus on the field the person clicked while the menu was open", () => {

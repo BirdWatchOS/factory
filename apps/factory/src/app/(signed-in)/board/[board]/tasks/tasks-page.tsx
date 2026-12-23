@@ -18,7 +18,7 @@ import { Kbd } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/kbd";
 import { SharedTooltipTrigger } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/shared-tooltip";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ListTodoIcon, PlusIcon, SearchXIcon, UserRoundXIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 
 import { ErrorState } from "~/components/error-state";
@@ -30,9 +30,11 @@ import { q } from "~/data/queries";
 import { keyboardBusy } from "~/features/tasks/list-keys";
 import { NewTaskDialog, type NewTaskPreset } from "~/features/tasks/new-task-dialog";
 import { taskQueries } from "~/features/tasks/queries";
+import { focusListAfterChange } from "~/features/tasks/task-keys";
 import { TaskList } from "~/features/tasks/task-list";
 import {
   countsArgs,
+  emptyElsewhere,
   emptyKind,
   emptyText,
   headerSummary,
@@ -105,32 +107,80 @@ export function TasksPage() {
   useHotkeys("slash", () => searchRef.current?.focus(), keys);
   useHotkeys("c", () => newTask(), keys);
 
+  // A button of the empty list that changes the view or the filters takes the empty list away:
+  // once the new list has loaded, focus goes to its first row, else to the list
+  // (task-keys.ts focusListAfterChange).
+  const focusAfterChange = useRef<{ from: string; ring: boolean } | null>(null);
+  const searchKey = JSON.stringify(search);
+  const settled = state === "ready" && !counts.isPlaceholderData;
+  const hasRows = groups.length > 0;
+  useEffect(() => {
+    const after = focusAfterChange.current;
+    if (!after || after.from === searchKey || !settled) return;
+    focusAfterChange.current = null;
+    return focusListAfterChange(hasRows, after.ring);
+  }, [searchKey, settled, hasRows]);
+  const changeFromEmpty =
+    (patch: Partial<TasksSearch>) => (event: MouseEvent<HTMLButtonElement>) => {
+      focusAfterChange.current = {
+        from: searchKey,
+        ring: event.currentTarget.matches(":focus-visible"),
+      };
+      change(patch);
+    };
+
   const kind = emptyKind(search);
+  const tabCounts = counts.data ? viewCounts(search, counts.data.counts) : null;
+  // The view shows none of what the find text and filters let through, but another view does:
+  // say where, with a button to go there, as Linear's view tabs count them. Not while the counts
+  // are still those of the earlier find text or filters (placeholder data): they would tell of
+  // another search.
+  const elsewhere =
+    tabCounts && !counts.isPlaceholderData ? emptyElsewhere(search, tabCounts) : null;
+  const showElsewhere = elsewhere ? (
+    <Button
+      onClick={changeFromEmpty({ view: elsewhere.view === "active" ? undefined : elsewhere.view })}
+      size="sm"
+      variant="outline"
+    >
+      {elsewhere.action}
+    </Button>
+  ) : null;
   const searchEverything = (
     <Button onClick={() => shell.openSwitcher(search.q ?? "")} size="sm" variant="outline">
       Search everything
     </Button>
   );
   const clearFilters = (
-    <Button onClick={() => change(NO_FILTERS)} size="sm" variant="outline">
+    <Button onClick={changeFromEmpty(NO_FILTERS)} size="sm" variant="outline">
       Clear filters
     </Button>
   );
   const emptyAction =
     kind === "find" ? (
-      searchEverything
+      <div className="flex flex-wrap justify-center gap-2">
+        {showElsewhere}
+        {searchEverything}
+      </div>
     ) : kind === "find-filters" ? (
       // The text and a filter both hide tasks: either can be the one to let go of.
       <div className="flex flex-wrap justify-center gap-2">
+        {showElsewhere}
         {clearFilters}
         {searchEverything}
       </div>
     ) : kind === "filters" ? (
-      clearFilters
+      <div className="flex flex-wrap justify-center gap-2">
+        {showElsewhere}
+        {clearFilters}
+      </div>
     ) : kind === "mine" ? (
-      <Button onClick={() => change({ mine: undefined })} size="sm" variant="outline">
-        Show all
-      </Button>
+      <div className="flex flex-wrap justify-center gap-2">
+        {showElsewhere}
+        <Button onClick={changeFromEmpty({ mine: undefined })} size="sm" variant="outline">
+          Show all
+        </Button>
+      </div>
     ) : (
       <Button onClick={() => newTask(kind === "backlog" ? { status: "backlog" } : {})} size="sm">
         <PlusIcon aria-hidden="true" />
@@ -149,8 +199,10 @@ export function TasksPage() {
             <ListTodoIcon />
           )}
         </EmptyMedia>
-        <EmptyTitle>{emptyText(kind, search.q)}</EmptyTitle>
-        {kind === "active" || kind === "all" ? (
+        <EmptyTitle>{emptyText(kind, search)}</EmptyTitle>
+        {elsewhere ? (
+          <EmptyDescription>{elsewhere.text}</EmptyDescription>
+        ) : kind === "active" || kind === "all" ? (
           <EmptyDescription>
             A task is work with a status, a priority, an assignee and its own discussion.
           </EmptyDescription>
@@ -202,7 +254,7 @@ export function TasksPage() {
         <TaskToolbar
           actors={actors}
           board={board}
-          counts={counts.data ? viewCounts(search, counts.data.counts) : null}
+          counts={tabCounts}
           fetching={counts.isPlaceholderData}
           onChange={change}
           resultCount={state === "ready" ? shownCount : null}

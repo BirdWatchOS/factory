@@ -1,10 +1,10 @@
 // Task writes. Every task change is an optimistic update (data/optimistic.ts), so the status,
 // assignee, priority, the task's place in every list and every count move when you act, and roll
 // back if the server refuses. A change made from a menu or a key shows a notice with Undo for 5
-// seconds, as in Linear, and Mod+Z undoes it while the notice shows (undo.ts startTaskChange);
-// Undo shows the earlier values at once, waits for the change to be saved, then sends the
-// earlier values of what the server saved, only if nobody changed them since (updateTask's
-// expect fields, 409 task_changed), and its notice says what it did (undo.ts).
+// seconds, as in Linear, and Mod+Z undoes it while the notice shows and for a while after
+// (undo.ts startTaskChange); Undo shows the earlier values at once, waits for the change to be
+// saved, then sends the earlier values of what the server saved, only if nobody changed them
+// since (updateTask's expect fields, 409 task_changed), and its notice says what it did (undo.ts).
 import { toastManager } from "@birdwatch/factory-ui/src/components/toast";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -439,6 +439,8 @@ export function useSetLabels(): (args: FunctionArgs<typeof api.board.labels>) =>
     { errorToast: (error, args) => changeErrorTitle(args.id, error) },
   );
   return (args) => {
+    // At once, not when the mutation starts (data/board-change.ts): a task change made right
+    // after it keeps its Undo.
     endTaskChange();
     labels.mutate(args);
   };
