@@ -107,6 +107,13 @@ it("leaves only the status line's Copied in the accessibility tree", async () =>
     await act(async () => copy.click());
     // Streamdown's own region still comes right after its button, where chat.css finds it.
     const own = await until(() => host!.querySelector("output"));
+    // Both regions fill once the clipboard write resolves, which can take a few ticks under load.
+    await until(() =>
+      own.textContent === "Copied" &&
+      host!.querySelector("[data-code-copied]")?.textContent === "Copied"
+        ? true
+        : null,
+    );
     expect(own.previousElementSibling).toBe(copy);
     expect(own.getAttribute("aria-live")).toBe("polite");
     expect(own.textContent).toBe("Copied");
