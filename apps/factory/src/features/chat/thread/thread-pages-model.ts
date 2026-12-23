@@ -172,6 +172,13 @@ export function grewAtEdge(
 export const REVEAL_STEP = 50;
 
 /**
+ * How long a step may wait to render on its own, in milliseconds, before it renders at once.
+ * While the reader scrolls, the list re-renders every frame and a step rendering in the
+ * background starts over each time, so without this a step waited about 5 seconds.
+ */
+export const REVEAL_WAIT_MS = 150;
+
+/**
  * What the list shows while pages join at an edge (grewAtEdge), from what it showed `before` to
  * all of `after`: the replies it showed, and the `revealed` new ones nearest them on each side.
  * New replies between replies it showed (a page filling a gap) show at once. The edges and the

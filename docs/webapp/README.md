@@ -67,7 +67,9 @@ Rules for data:
   again when you scroll back (`growWindow`, `trimWindow`). A page that joins at an edge shows
   its replies 50 at a time (`grewAtEdge`, `revealGrowth`, `REVEAL_STEP`), one step a frame, each
   rendered as a transition; until the last step the page counts as loading, so no other page
-  loads or goes. All 200 rows at once took one 150ms frame on a long thread.
+  loads or goes. All 200 rows at once took one 150ms frame on a long thread. While you scroll,
+  the list re-renders every frame and a transition starts over each time, so a step still
+  waiting after `REVEAL_WAIT_MS` (150ms) renders at once.
   At the newest page, no reply leaves the window as new ones arrive: fill pages (`after` the last
   reply above) close the gap the newest page leaves, about one per 200 new replies. The link picker suggests, in groups, the roots the signed-in
   person opened last in this browser and the tasks of the threads the root links to (`linkQueries.suggestions`, the

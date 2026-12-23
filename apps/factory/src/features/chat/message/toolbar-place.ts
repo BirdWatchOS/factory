@@ -45,8 +45,12 @@ export const FIRST_ROW_ATTRIBUTE = "data-first-row";
 
 /** The toolbar's gap from the row's end (end-2 in message-toolbar.tsx). */
 export const TOOLBAR_END_PX = 8;
-/** The least gap between the opening post's name line (its time, or "(edited)") and its toolbar. */
-export const NAME_LINE_GAP_PX = 4;
+/**
+ * The gaps the opening post's toolbar keeps from its name line (its time, or "(edited)"), the
+ * roomier first: 2px when only that lets the whole toolbar fit, so its border never touches the
+ * time.
+ */
+export const NAME_LINE_GAPS_PX = [4, 2] as const;
 
 /**
  * What the toolbar's width is made of. The opening post's toolbar on its name line may sit closer
@@ -117,8 +121,9 @@ export interface ToolbarWidths {
  * The widest toolbar that fits between the name line's last part (`nameEnd`) and the row's end,
  * as Slack keeps the opening post's toolbar beside its name and time: the whole toolbar at its
  * usual gap from the row's end, or closer to the end (down to no gap), or with one quick
- * reaction less at a time. It keeps NAME_LINE_GAP_PX clear past the name line's end, so its border
- * never touches the time. Null when even the toolbar with no quick reactions would not fit there.
+ * reaction less at a time. It keeps 4px clear past the name line's end, or 2px when that keeps a
+ * quick reaction (NAME_LINE_GAPS_PX), so its border never touches the time, at any width. Null
+ * when even the toolbar with no quick reactions would not fit there.
  */
 export function fitOnNameLine(
   { rowEnd, width, reaction, reactions }: ToolbarWidths,
@@ -126,10 +131,12 @@ export function fitOnNameLine(
 ): NameLineFit | null {
   for (let drop = 0; drop <= reactions; drop++) {
     const shown = width - drop * reaction;
-    const spare = rowEnd - nameEnd - NAME_LINE_GAP_PX - shown;
-    if (spare >= 0) {
-      const end = Math.min(TOOLBAR_END_PX, spare);
-      return { end, drop, left: rowEnd - end - shown };
+    for (const gap of NAME_LINE_GAPS_PX) {
+      const spare = rowEnd - nameEnd - gap - shown;
+      if (spare >= 0) {
+        const end = Math.min(TOOLBAR_END_PX, spare);
+        return { end, drop, left: rowEnd - end - shown };
+      }
     }
   }
   return null;

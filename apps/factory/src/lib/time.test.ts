@@ -36,6 +36,9 @@ describe("time zones", () => {
   it("gives the same day key for the same zone day", () => {
     expect(dayKey(Date.UTC(2026, 11, 7, 23, 0), "UTC")).toBe("2026-12-07");
     expect(dayKey(Date.UTC(2026, 11, 7, 23, 0), "Asia/Ho_Chi_Minh")).toBe("2026-12-08");
+    // Answers are kept by zone and time: asking again, in either zone, gives the same days.
+    expect(dayKey(Date.UTC(2026, 11, 7, 23, 0), "Asia/Ho_Chi_Minh")).toBe("2026-12-08");
+    expect(dayKey(Date.UTC(2026, 11, 7, 23, 0), "UTC")).toBe("2026-12-07");
   });
 
   it("rejects unknown zones", () => {

@@ -96,7 +96,6 @@ import { taskTitle } from "~/features/tasks/task-title";
 import { type MessageView, titleOf } from "~/lib/board";
 import { taskSearch, threadSearch } from "~/lib/navigation";
 import { useTimeZone } from "~/lib/time";
-import { passWheel } from "~/lib/wheel";
 import { PANEL_INSET_CLASS } from "~/shell/panel-width";
 
 import { openingScrollTop, openingScrollTopWithoutParent } from "./opening-scroll";
@@ -1148,6 +1147,44 @@ function ThreadBody({
             preserveScrollOnPrepend={false}
             ref={viewport}
           >
+            {/* The context strip and the "N unread replies above" bar ride at the list's top inside
+              it: sticky and 0px tall, so they cover the replies without moving them, and a wheel,
+              a swipe or a scroll key over them scrolls the list as anywhere else in it. */}
+            <div className="sticky top-0 z-10 h-0">
+              <UnreadAboveBar
+                count={pages.unreadOlder}
+                onJump={pages.jumpToUnread}
+                top={stripShown ? CONTEXT_STRIP_PX : 0}
+              />
+              {stripShown ? (
+                <ContextStrip
+                  opening={
+                    root.task
+                      ? {
+                          kind: "task",
+                          title: taskTitle(root),
+                          state: root.task.status,
+                        }
+                      : {
+                          kind: "thread",
+                          actor: root.author.actor,
+                          author: namesLoading(names)
+                            ? null
+                            : authorDisplay(root.author.actor, names).name,
+                          preview: titleOf(root.text),
+                        }
+                  }
+                  linkCount={linkedTotal}
+                  showLinked={linkedTotal > 0 && !linkedLabelVisible}
+                  onOpening={() => {
+                    if (showOpening) scrollToStart();
+                    else pages.jumpToStart();
+                    focusHeading();
+                  }}
+                  onLinked={showOpening ? jumpToLinked : pages.jumpToStart}
+                />
+              ) : null}
+            </div>
             <KeepOnPrepend
               head={head}
               rowFor={rowFor}
@@ -1326,41 +1363,6 @@ function ThreadBody({
             onJump={pages.jumpToLatest}
           />
         </MessageScroller>
-        <UnreadAboveBar
-          count={pages.unreadOlder}
-          onJump={pages.jumpToUnread}
-          onWheel={(event) => passWheel(event, viewport.current)}
-          top={stripShown ? CONTEXT_STRIP_PX : 0}
-        />
-        {stripShown ? (
-          <ContextStrip
-            opening={
-              root.task
-                ? {
-                    kind: "task",
-                    title: taskTitle(root),
-                    state: root.task.status,
-                  }
-                : {
-                    kind: "thread",
-                    actor: root.author.actor,
-                    author: namesLoading(names)
-                      ? null
-                      : authorDisplay(root.author.actor, names).name,
-                    preview: titleOf(root.text),
-                  }
-            }
-            linkCount={linkedTotal}
-            showLinked={linkedTotal > 0 && !linkedLabelVisible}
-            onOpening={() => {
-              if (showOpening) scrollToStart();
-              else pages.jumpToStart();
-              focusHeading();
-            }}
-            onLinked={showOpening ? jumpToLinked : pages.jumpToStart}
-            onWheel={(event) => passWheel(event, viewport.current)}
-          />
-        ) : null}
       </div>
       {/* Clears the home indicator when the panel is a full-height sheet on phones. */}
       {/* Reserve the same scrollbar lane as the viewport, including when this box cannot scroll. */}

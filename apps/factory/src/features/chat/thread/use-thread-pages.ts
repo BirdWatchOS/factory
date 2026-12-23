@@ -25,6 +25,7 @@ import {
   openWindow,
   pinOf,
   REVEAL_STEP,
+  REVEAL_WAIT_MS,
   revealGrowth,
   sameScreenEffect,
   shownSpan,
@@ -170,10 +171,15 @@ export function useThreadPages({
   const merged = partial ?? full;
   useEffect(() => {
     if (!growing) return;
-    // The next step, a frame after this one showed.
+    // The next step, a frame after this one showed. While the reader scrolls, each frame's update
+    // restarts the transition, so a step still waiting after REVEAL_WAIT_MS renders at once.
     const next = revealed + REVEAL_STEP;
     const frame = requestAnimationFrame(() => startTransition(() => setRevealed(next)));
-    return () => cancelAnimationFrame(frame);
+    const wait = setTimeout(() => setRevealed(next), REVEAL_WAIT_MS);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(wait);
+    };
   }, [growing, revealed]);
   // Moving the read mark makes new page objects with the same replies (useMarkThreadRead).
   const replies = useSameItems(merged.replies);
