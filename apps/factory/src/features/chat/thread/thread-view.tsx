@@ -100,6 +100,7 @@ import { PANEL_INSET_CLASS } from "~/shell/panel-width";
 
 import { openingScrollTop, openingScrollTopWithoutParent } from "./opening-scroll";
 import { ContextStrip } from "./context-strip";
+import { holdScrollOnce, keyboardFocus } from "./hold-scroll";
 import { KeepOnPrepend, type ListHead } from "./keep-on-prepend";
 import {
   CONTEXT_STRIP_PX,
@@ -1150,7 +1151,15 @@ function ThreadBody({
             {/* The context strip and the "N unread replies above" bar ride at the list's top inside
               it: sticky and 0px tall, so they cover the replies without moving them, and a wheel,
               a swipe or a scroll key over them scrolls the list as anywhere else in it. */}
-            <div className="sticky top-0 z-10 h-0">
+            <div
+              className="sticky top-0 z-10 h-0"
+              onFocus={(event) => {
+                // Tab onto the strip: the list stays where it is (hold-scroll.ts).
+                if (viewport.current && keyboardFocus(event.target)) {
+                  holdScrollOnce(viewport.current);
+                }
+              }}
+            >
               <UnreadAboveBar
                 count={pages.unreadOlder}
                 onJump={pages.jumpToUnread}
