@@ -2,7 +2,9 @@
 // tasks in every old state, claim and hold, then 0008 over it. Each guard is broken on purpose and
 // rolls the whole migration back. The trigger keeps status right while the old build still writes
 // state, and a task written with only the new columns reads back with their defaults. The task
-// runs' migration (0011_task_runs.sql) is additive: old rows keep working.
+// runs' migration (0011_task_runs.sql) is additive: old rows keep working. The old columns, the
+// trigger and the last claim hashes go in 0012_drop_task_claims.sql, which keeps the assignee a
+// person with a check.
 import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, test } from "vitest";
 
@@ -690,11 +692,11 @@ test("a task the new build creates reads back with its status, priority and hist
   });
   expect(task.task).toMatchObject({ status: "backlog", priority: "high", assignee: null });
   const row = await t.run((db) =>
-    db.one<{ state: string | null; epoch: number }>(
-      sql`select state, epoch from tasks where n = ${Number(task.id)}`,
+    db.one<{ status: string; assignee: string | null }>(
+      sql`select status, assignee from tasks where n = ${Number(task.id)}`,
     ),
   );
-  expect(row).toEqual({ state: null, epoch: 0 });
+  expect(row).toEqual({ status: "backlog", assignee: null });
 });
 
 describe("0011_task_runs.sql", () => {
@@ -791,6 +793,89 @@ describe("0011_task_runs.sql", () => {
     await expect(
       db.exec(`update harness_sessions set kind = 'other' where session_id = '${C}'`),
     ).rejects.toThrow();
+    await db.close();
+  });
+});
+
+describe("0012_drop_task_claims.sql", () => {
+  test("drops the old columns and the trigger, cleans the claim hashes, and keeps assignees people", async () => {
+    const db = new PGlite({ parsers });
+    const notices: string[] = [];
+    const target = {
+      exec: async (text: string) => {
+        await db.exec(text, { onNotice: (notice) => notices.push(notice.message ?? "") });
+      },
+      rows: async (text: string) => (await db.query<Record<string, unknown>>(text)).rows,
+    };
+    const all = await loadMigrations();
+    await migrate(
+      target,
+      all.filter((m) => m.name < "0012_"),
+    );
+    await db.exec(`insert into boards (id, name, key, next_message, next_seq, created_at, created_by)
+      values ('${A}', 'a', 'a', 10, 10, 1, 'user:ana')`);
+    await db.exec(`insert into messages (board_id, n, channel, title, text, author, labels,
+        reactions, mentions, created_at, deleted, revision, version, reply_count, last_post_n,
+        last_activity_at, is_task)
+      values ('${A}', 1, '~tasks', 'Task 1', 'brief',
+        '{"actor":"user:ana","principal":"user:ana","profile":null}', '[]', '[]', '[]', 1, false,
+        1, 1, 0, 1, 1, true)`);
+    // The older build, still serving during the deploy, claims the task: the trigger makes it In
+    // Progress and its assignee the person behind the agent.
+    await db.exec(`insert into tasks (board_id, n, channel, state, owner, created_by, assignee,
+        needs, claim, created_at, updated_at)
+      values ('${A}', 1, '~tasks', 'claimed', 'user:ana', 'user:ana', 'user:bo+claude', '[]',
+        '{"principal":"user:bo","until":${LIVE}}', 1, 2)`);
+    await db.exec(`insert into events (board_id, seq, type, at, by, subject, channel, payload)
+      values ('${A}', 1, 'task.claimed', 1, null, 1, '~tasks', '{"epoch":1,"tokenSha256":"abc"}'),
+             ('${A}', 2, 'task.claimed', 2, null, 1, '~tasks', '{"epoch":2,"tokenSha256":"def"}'),
+             ('${A}', 3, 'message.posted', 3, null, 1, '~tasks', '{"tokenSha256":"kept"}')`);
+
+    expect(await migrate(target, all)).toContain("0012_drop_task_claims.sql");
+    expect(notices).toContain("0012: 2 claim events cleaned");
+
+    const columns = (
+      await target.rows(
+        `select column_name from information_schema.columns where table_name = 'tasks'`,
+      )
+    ).map((row) => row.column_name);
+    for (const old of [
+      "state",
+      "epoch",
+      "claim",
+      "hold",
+      "result",
+      "reason",
+      "assignee_principal",
+    ]) {
+      expect(columns).not.toContain(old);
+    }
+    expect(columns).toContain("status");
+    expect(
+      await target.rows(`select 1 from pg_trigger where tgname = 'tasks_status_from_state'`),
+    ).toEqual([]);
+    expect(
+      await target.rows(`select 1 from pg_proc where proname = 'tasks_status_from_state'`),
+    ).toEqual([]);
+
+    expect(await target.rows(`select status, assignee from tasks`)).toEqual([
+      { status: "in_progress", assignee: "user:bo" },
+    ]);
+    expect(
+      (await target.rows(`select payload from events order by seq`)).map((row) => row.payload),
+    ).toEqual([{ epoch: 1 }, { epoch: 2 }, { tokenSha256: "kept" }]);
+
+    // The check keeps the assignee a person, as every write since 0008 does.
+    for (const bad of ["user:bo+claude", "service:ci"]) {
+      await expect(db.exec(`update tasks set assignee = '${bad}'`)).rejects.toThrow(
+        /tasks_assignee_person/,
+      );
+    }
+    await db.exec(`update tasks set assignee = 'user:ana'`);
+    await db.exec(`update tasks set assignee = null`);
+    // A task written with only the new columns still works.
+    await db.exec(`update tasks set status = 'done', completed_at = 3, updated_at = 3`);
+    expect(await target.rows(`select status from tasks`)).toEqual([{ status: "done" }]);
     await db.close();
   });
 });

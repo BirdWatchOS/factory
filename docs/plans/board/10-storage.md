@@ -151,12 +151,12 @@ case-insensitive substring match on title or text ([P88](../../design/decisions.
 adds `tasks_board_status_changed` (`board_id`, `status`, the time of the last status change,
 `n`), so Done and Canceled read their newest finished tasks in order from the index. A list of one
 status asks for it with `=`, which lets Postgres use that order. `events_board_subject` serves a
-task's history. The same migration removed the stored claim token hashes from the log. Until
-`0012` drops them, the old `state`, `epoch`, `claim`, `hold`, `result`, `reason` and
-`assignee_principal` columns stay, unread and unwritten by the code, and the trigger
-`tasks_status_from_state` keeps `status` right when an older build writes `state`. `0012` also
-cleans the hashes of claims the older build wrote during the deploy; until then, reads leave
-them out.
+task's history. `0008` also removed the stored claim token hashes from the log.
+`0012_drop_task_claims.sql` dropped the old claim columns and the trigger that kept `status` right
+while the build before `0008` still served, and cleaned the claim hashes that build wrote during
+the deploy. Its check `tasks_assignee_person` keeps `assignee` a person (`user:<handle>`, never an
+agent's `user:<handle>+<profile>` or a service). Every build since `0008` works with this schema;
+the build before it does not.
 
 ### Writes and access
 
