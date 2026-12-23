@@ -87,16 +87,28 @@ describe("where the hover toolbar floats", () => {
   });
 
   it("fits the opening post's toolbar beside its name line: closer to the end, then shorter", () => {
-    // Thread 164: the time ends where the whole toolbar begins.
-    expect(fitOnNameLine(panel, 1086)).toEqual({ end: 8, drop: 0, left: 1086 });
-    // Thread 140: the time ends at 1094px, 8px under the whole toolbar. It moves to the row's
-    // end and fits whole.
-    expect(fitOnNameLine(panel, 1094)).toEqual({ end: 0, drop: 0, left: 1094 });
-    // Partway: it keeps what it can of its gap.
-    expect(fitOnNameLine(panel, 1090)).toEqual({ end: 4, drop: 0, left: 1090 });
-    // A longer name, a two-digit hour or "(edited)": one or two quick reactions less.
-    expect(fitOnNameLine(panel, 1110)).toEqual({ end: 8, drop: 1, left: 1112 });
+    // It keeps 4px clear past the time, at any width. Thread 164: the time ends where the whole
+    // toolbar begins, so it moves 4px closer to the row's end.
+    expect(fitOnNameLine(panel, 1086)).toEqual({ end: 4, drop: 0, left: 1090 });
+    // The time ends 4px under the whole toolbar: it moves to the row's end and fits whole.
+    expect(fitOnNameLine(panel, 1090)).toEqual({ end: 0, drop: 0, left: 1094 });
+    // 2px further, the whole toolbar still fits with 2px clear, rather than one quick reaction
+    // less.
+    expect(fitOnNameLine(panel, 1092)).toEqual({ end: 0, drop: 0, left: 1094 });
+    // Thread 140: the time ends at 1094px, 8px under the whole toolbar, which fit there only with
+    // its border touching the time. One quick reaction less, at its usual gap from the row's end.
+    expect(fitOnNameLine(panel, 1094)).toEqual({ end: 8, drop: 1, left: 1112 });
+    // A longer name, a two-digit hour or "(edited)": one or two quick reactions less, keeping what
+    // it can of its gap from the row's end.
+    expect(fitOnNameLine(panel, 1110)).toEqual({ end: 6, drop: 1, left: 1114 });
     expect(fitOnNameLine(panel, 1130)).toEqual({ end: 8, drop: 2, left: 1138 });
+    // At phone width (thread 164 at 375): the time ends at 190px, and the whole toolbar fits only
+    // at the row's very end, its border touching the time. It keeps 4px clear instead (2px would
+    // not be enough either), with one quick reaction less.
+    const phone: ToolbarWidths = { rowEnd: 367, width: 177, reaction: 30, reactions: 3 };
+    const fit = fitOnNameLine(phone, 190)!;
+    expect(fit.drop).toBe(1);
+    expect(fit.left - 190).toBeGreaterThanOrEqual(4);
     // Even with no quick reactions it would cover the time: none fits.
     expect(fitOnNameLine(panel, 1180)).toBeNull();
     // A viewer who cannot react has no quick reactions to leave out.
@@ -127,14 +139,14 @@ describe("where the hover toolbar floats", () => {
     expect(chooseToolbarPlace({ ...post, rowTop: 10 })).toBe("hidden");
   });
 
-  it("keeps thread 140's toolbar in sight from 20px to 30px of scroll, at the row's end", () => {
+  it("keeps thread 140's toolbar in sight from 20px to 30px of scroll, beside its time", () => {
     // Thread 140 at 1280: the time ends at 1094px, under the whole toolbar's span.
     const header = nameLine(1094);
     const post = { ...room, rowHeight: 68, edge: 63, first: true, header };
     for (const rowTop of [75, 70, 65]) {
       const placed = placeRow({ ...post, rowTop });
       expect(typeof placed.place).toBe("number");
-      expect(placed.shape).toEqual({ end: 0, drop: 0 });
+      expect(placed.shape).toEqual({ end: 8, drop: 1 });
     }
     // Above the post it is whole, at its usual place.
     expect(placeRow({ ...post, rowTop: 95 }).shape).toEqual(FULL_TOOLBAR);
@@ -160,7 +172,7 @@ describe("where the hover toolbar floats", () => {
     };
     expect(placeRow({ ...post, rowTop: 40 })).toMatchObject({
       place: 25,
-      shape: { end: 0, drop: 0 },
+      shape: { end: 8, drop: 1 },
     });
   });
 

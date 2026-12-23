@@ -1,6 +1,7 @@
 // "N unread replies above" over the top of a long thread, while the replies loaded start after
-// your first unread one. Its button reopens the thread at the "New" line. It overlays the list,
-// so showing it never moves the replies. The thread view announces it.
+// your first unread one. Its button reopens the thread at the "New" line. It sits at the top
+// inside the list, sticky with the context strip (thread-view.tsx), so showing it never moves the
+// replies, and a wheel or a swipe over it scrolls the list. The thread view announces it.
 // After t3code@cba2f06 apps/web/src/components/chat/TimelineOverlays.tsx (ScrollToEndButton).
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { ChevronUpIcon } from "lucide-react";

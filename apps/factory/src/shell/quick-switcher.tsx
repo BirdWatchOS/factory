@@ -41,7 +41,7 @@ import {
   UserIcon,
   UserRoundCheckIcon,
 } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { AgentTag } from "~/components/actor-name";
 import { Chip } from "~/components/chip";
@@ -75,7 +75,10 @@ import {
   type RecentRoot,
   searchCutText,
   SWITCHER_CUT_HEIGHT,
-  switcherListHeight,
+  SWITCHER_LABEL_HEIGHT,
+  switcherListEnd,
+  type SwitcherListLayout,
+  SWITCHER_ROW_HEIGHT,
   type SwitcherAction,
   type SwitcherItem,
   type SwitcherPage,
@@ -142,7 +145,7 @@ function subscribeToResize(onChange: () => void) {
 
 /**
  * The stock popup tops out at 564px: 92px go to the input, footer and border, which leaves 472px
- * for the list, so it ends on a whole row instead of clipping one.
+ * for the list at most. The list ends on a whole row inside that (fitSwitcherList).
  */
 function useListMaxHeight(): number {
   const viewport = useSyncExternalStore(
@@ -151,6 +154,62 @@ function useListMaxHeight(): number {
     () => 900,
   );
   return Math.max(0, Math.min(472, Math.floor(viewport * 0.8) - 92));
+}
+
+/**
+ * The list as rendered: each group's heading and rows (offsetHeight ignores the opening scale). A
+ * row that is not shown counts as 0px. With no layout at all (every height 0, as in a test DOM),
+ * the model's heights stand in, for the groups the list holds.
+ */
+function measureSwitcherList(
+  wrapper: HTMLElement,
+  groups: ReadonlyArray<{ items: readonly unknown[] }>,
+): SwitcherListLayout {
+  const shown = Array.from(
+    wrapper.querySelectorAll<HTMLElement>("[data-switcher-group]"),
+    (group) => ({
+      label: group.querySelector<HTMLElement>("[data-switcher-label]"),
+      rows: Array.from(group.querySelectorAll<HTMLElement>("[data-switcher-row]")),
+    }),
+  );
+  const laidOut = shown.some(
+    ({ label, rows }) => (label?.offsetHeight ?? 0) > 0 || rows.some((row) => row.offsetHeight > 0),
+  );
+  if (!laidOut) {
+    return groups.map((group) => ({
+      label: SWITCHER_LABEL_HEIGHT,
+      rows: group.items.map(() => SWITCHER_ROW_HEIGHT),
+    }));
+  }
+  return shown.map(({ label, rows }) => ({
+    label: label?.offsetHeight ?? 0,
+    rows: rows.map((row) => row.offsetHeight),
+  }));
+}
+
+/**
+ * Caps the list's height where its last row ends whole (switcherListEnd), from the rows' real
+ * heights: a row that wraps to two lines at phone width counts as tall as it is. The switcher
+ * calls it before the first paint and again for every new list of groups (a new query can keep
+ * the list's height but move a wrapped row), and it fits the list again whenever the list or one
+ * of its rows changes size (a narrower window).
+ */
+export function fitSwitcherList(
+  wrapper: HTMLDivElement | null,
+  maxHeight: number,
+  groups: ReadonlyArray<{ items: readonly unknown[] }>,
+) {
+  if (!wrapper) return;
+  const fit = () => {
+    wrapper.style.maxHeight = `${switcherListEnd(measureSwitcherList(wrapper, groups), maxHeight)}px`;
+  };
+  fit();
+  const list = wrapper.querySelector('[data-slot="command-list"]');
+  if (!list) return;
+  const observer = new ResizeObserver(fit);
+  observer.observe(list);
+  for (const row of wrapper.querySelectorAll("[data-switcher-row]")) observer.observe(row);
+  return () => observer.disconnect();
 }
 
 function SwitcherContent({
@@ -313,6 +372,12 @@ function SwitcherContent({
     groups.length > 0 && !search.pending
       ? searchCutText(search.results.length, search.total, search.totalCapped)
       : null;
+  const listHeight = listMaxHeight - (cut ? SWITCHER_CUT_HEIGHT : 0);
+  const listWrapper = useRef<HTMLDivElement>(null);
+  useLayoutEffect(
+    () => fitSwitcherList(listWrapper.current, listHeight, groups),
+    [groups, listHeight],
+  );
   return (
     <CommandPaletteContent
       items={groups}
@@ -332,18 +397,18 @@ function SwitcherContent({
       }
     >
       {groups.length > 0 ? (
-        <div
-          className="flex min-h-0 flex-col"
-          style={{
-            maxHeight: switcherListHeight(groups, listMaxHeight - (cut ? SWITCHER_CUT_HEIGHT : 0)),
-          }}
-        >
+        <div className="flex min-h-0 flex-col" ref={listWrapper}>
           <CommandList scrollAreaClassName="min-h-0 max-h-[inherit]">
             {groups.map((group, index) => (
-              // Owned layout keeps the model's 8px gap, 36px heading and 32px rows.
-              <div className={index > 0 ? "mt-2" : undefined} key={group.value}>
+              // Owned layout keeps the model's 8px gap, 36px heading and 32px rows (taller when
+              // a row wraps: fitSwitcherList measures them).
+              <div
+                className={index > 0 ? "mt-2" : undefined}
+                data-switcher-group=""
+                key={group.value}
+              >
                 <CommandGroup items={group.items}>
-                  <div className="flex h-9 items-center">
+                  <div className="flex h-9 items-center" data-switcher-label="">
                     <CommandGroupLabel>
                       <span className="flex items-center gap-1.5">
                         {group.label}
@@ -356,6 +421,7 @@ function SwitcherContent({
                   <CommandCollection>
                     {(item: SwitcherItem) => (
                       <CommandItem
+                        data-switcher-row=""
                         key={item.value}
                         onClick={() => run(item)}
                         onMouseDown={(event) => event.preventDefault()}

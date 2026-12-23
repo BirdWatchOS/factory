@@ -303,8 +303,9 @@
 }
 
 /* RichMarkdown's own status line says "Copied" after a code block's Copy (markdown.tsx). Streamdown
-   adds its own "Copied" region beside the button, so a screen reader that reads it would say it
-   twice. */
+   adds its own polite "Copied" region right after the button, and some screen readers read it too,
+   so they would say it twice. display: none takes it out of the accessibility tree, so only the
+   status line speaks (markdown-copy.test.tsx checks this rule against Streamdown's markup). */
 .chat-markdown [data-streamdown="code-block-copy-button"] + output {
   display: none;
 }

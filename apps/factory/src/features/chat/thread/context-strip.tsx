@@ -1,6 +1,7 @@
 // The 36px row under the panel header while the opening post (or the task details) is scrolled
-// out of view: quiet jumps back to it and to the Linked section. It overlays the list, so showing
-// it never moves the replies.
+// out of view: quiet jumps back to it and to the Linked section. It sits at the top inside the
+// list, sticky (thread-view.tsx), so showing it never moves the replies, and a wheel, a swipe or a
+// scroll key over it scrolls the list.
 // After t3code@cba2f06 apps/web/src/components/settings/SettingsSidebarNav.tsx (stock row controls).
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { ChevronUpIcon } from "lucide-react";

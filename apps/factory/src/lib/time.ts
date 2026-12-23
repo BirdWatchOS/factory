@@ -96,7 +96,23 @@ export function formatAgoLong(at: number, now: number): string {
   return formatDistanceStrict(at, now, { addSuffix: true, roundingMethod: "round" });
 }
 
+/**
+ * dayKey's answers by zone and time. A list asks for every message's day each time its messages
+ * change (buildTimeline), and working one out in a zone is slow: a long thread's 800 replies took
+ * tens of milliseconds a change.
+ */
+const dayKeys = new Map<string, string>();
+/** Answers kept at most; past that the store starts over. */
+const DAY_KEYS_KEPT = 10_000;
+
 /** "2026-12-07": the calendar day in `timeZone`, for grouping messages by day. */
 export function dayKey(at: number, timeZone: string): string {
-  return format(zoned(at, timeZone), "yyyy-MM-dd");
+  const key = `${timeZone} ${at}`;
+  let day = dayKeys.get(key);
+  if (day === undefined) {
+    if (dayKeys.size >= DAY_KEYS_KEPT) dayKeys.clear();
+    day = format(zoned(at, timeZone), "yyyy-MM-dd");
+    dayKeys.set(key, day);
+  }
+  return day;
 }

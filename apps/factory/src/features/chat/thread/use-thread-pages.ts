@@ -3,10 +3,12 @@
 // replaces it. Once you settle, the list shows at most three of its pages while the screen sits
 // inside one page, and four while it sits across two: a page far off the other side stops
 // showing, keeps its cursor and data, and shows again when you scroll back. At the newest reply,
-// no reply leaves the window as new ones arrive. The rules are pure in thread-pages-model.ts.
+// no reply leaves the window as new ones arrive. A page that joins the shown ones at an edge
+// shows its replies a few at a time, one step a frame, so scrolling on stays smooth while its 200
+// rows mount. The rules are pure in thread-pages-model.ts.
 import { useStableCallback } from "@birdwatch/factory-ui/src/vendor/t3code/hooks/useStableCallback";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { startTransition, useEffect, useMemo, useState } from "react";
 
 import { isPendingId, rowKey, type ThreadData } from "~/data/optimistic";
 import { q } from "~/data/queries";
@@ -15,12 +17,16 @@ import { messageNumber, newAfterMark, newestNumber } from "~/features/chat/timel
 
 import {
   gapCursor,
+  grewAtEdge,
   growWindow,
   livePages,
   mergeThreadPages,
   openingFor,
   openWindow,
   pinOf,
+  REVEAL_STEP,
+  REVEAL_WAIT_MS,
+  revealGrowth,
   sameScreenEffect,
   shownSpan,
   type ThreadCursor,
@@ -30,6 +36,7 @@ import {
 } from "./thread-pages-model";
 
 const NONE: ReadonlySet<string> = new Set();
+const NO_PAGES: ReadonlyArray<ThreadData | undefined> = [];
 
 /** The pages' data and states, for useQueries' combine: kept while nothing in them changes. */
 function pageStates(
@@ -137,18 +144,49 @@ export function useThreadPages({
   const opening =
     current === null ? -1 : slots.findIndex((slot) => slot.cursor === current.opening);
   const openingPage = opening === -1 ? undefined : pages[opening];
-  // The list renders only the shown pages; the rest of the window waits off screen. The merge is
-  // kept while the window and its pages stay the same, so scrolling does not rebuild the rows.
-  // `stored` is the window: a window made in this render re-renders at once with it stored.
-  const merged = useMemo(() => {
-    if (stored === null) return mergeThreadPages([]);
-    const [first, last] = shownSpan(stored, windowSlots(stored));
-    return mergeThreadPages(pages.slice(first, last + 1));
-  }, [stored, pages]);
+  // The list renders only the shown pages; the rest of the window waits off screen. The shown
+  // pages are kept while they hold the same pages, so the merge is kept and scrolling does not
+  // rebuild the rows. `stored` is the window: a window made in this render re-renders at once
+  // with it stored.
+  const storedSpan = stored === null ? null : shownSpan(stored, windowSlots(stored));
+  const shownPages = useSameItems(
+    storedSpan === null ? NO_PAGES : pages.slice(storedSpan[0], storedSpan[1] + 1),
+  );
+  // A page joining the shown ones at an edge (scrolling toward it) mounts 200 rows: all at once,
+  // that took one 150ms frame on a long thread. The list shows its replies REVEAL_STEP at a time
+  // instead, nearest the replies already shown first, one step a frame, each rendered as a
+  // transition that React splits to leave each frame room. `base` is what the list showed before
+  // the page joined. Anything else (a reply arriving, a jump, a trim) shows at once.
+  const [base, setBase] = useState(shownPages);
+  const [revealed, setRevealed] = useState(0);
+  const joining = base !== shownPages && grewAtEdge(base, shownPages);
+  const full = useMemo(() => mergeThreadPages(shownPages), [shownPages]);
+  const before = useMemo(() => mergeThreadPages(base), [base]);
+  const partial = joining ? revealGrowth(before, full, revealed) : null;
+  const growing = partial !== null;
+  if (base !== shownPages && !growing) {
+    setBase(shownPages);
+    setRevealed(0);
+  }
+  const merged = partial ?? full;
+  useEffect(() => {
+    if (!growing) return;
+    // The next step, a frame after this one showed. While the reader scrolls, each frame's update
+    // restarts the transition, so a step still waiting after REVEAL_WAIT_MS renders at once.
+    const next = revealed + REVEAL_STEP;
+    const frame = requestAnimationFrame(() => startTransition(() => setRevealed(next)));
+    const wait = setTimeout(() => setRevealed(next), REVEAL_WAIT_MS);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(wait);
+    };
+  }, [growing, revealed]);
   // Moving the read mark makes new page objects with the same replies (useMarkThreadRead).
   const replies = useSameItems(merged.replies);
   const [from, to] = current === null ? [0, -1] : shownSpan(current, slots);
-  const loading = pending.slice(from, to + 1).some(Boolean);
+  // A page still showing its replies counts as loading: no other page loads or goes until they
+  // all show.
+  const loading = pending.slice(from, to + 1).some(Boolean) || growing;
   // A shown page at an edge that failed to load: the panel offers to ask for it again.
   const failedOlder = current !== null && failed[from] === true;
   const failedNewer = current !== null && failed[to] === true;
@@ -189,7 +227,7 @@ export function useThreadPages({
   if (idleNow.join() !== [...idle].join()) setIdle(idleNow.length === 0 ? NONE : new Set(idleNow));
   // Pages far off screen stop showing once the reader settles (thread-view.tsx keeps the screen
   // still while they go).
-  const trimmed = current === null ? null : trimWindow(current, pages, visible);
+  const trimmed = current === null || growing ? null : trimWindow(current, pages, visible);
   // The screen's range matters only through the pages it keeps live and the pages it trims, so a
   // scroll step inside the same pages re-renders nothing.
   const showRange = useStableCallback((range: readonly [number, number] | null) => {

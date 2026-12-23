@@ -148,6 +148,63 @@ export function mergeThreadPages(pages: ReadonlyArray<ThreadData | undefined>): 
 }
 
 /**
+ * Whether the shown pages went from `before` to `after` only by gaining loaded pages at an edge:
+ * a page shown again from the window, or a page landing in the slot that waited for it, with
+ * every page that showed before still there, unchanged and in order. Not a window's first page, a
+ * jump, a trim, or a page whose replies changed (a reply arriving, a read mark moving).
+ * useThreadPages shows such a page's replies a few at a time (revealGrowth), rather than all of
+ * them in one long frame.
+ */
+export function grewAtEdge(
+  before: ReadonlyArray<ThreadData | undefined>,
+  after: ReadonlyArray<ThreadData | undefined>,
+): boolean {
+  const loaded = (pages: ReadonlyArray<ThreadData | undefined>) =>
+    pages.filter((page) => page !== undefined).length;
+  const extra = after.length - before.length;
+  if (loaded(before) === 0 || extra < 0 || loaded(after) <= loaded(before)) return false;
+  return [0, extra].some((offset) =>
+    before.every((page, index) => page === undefined || page === after[index + offset]),
+  );
+}
+
+/** How many of a joining page's replies each step shows: 200 at once took a 150ms frame. */
+export const REVEAL_STEP = 50;
+
+/**
+ * How long a step may wait to render on its own, in milliseconds, before it renders at once.
+ * While the reader scrolls, the list re-renders every frame and a step rendering in the
+ * background starts over each time, so without this a step waited about 5 seconds.
+ */
+export const REVEAL_WAIT_MS = 150;
+
+/**
+ * What the list shows while pages join at an edge (grewAtEdge), from what it showed `before` to
+ * all of `after`: the replies it showed, and the `revealed` new ones nearest them on each side.
+ * New replies between replies it showed (a page filling a gap) show at once. The edges and the
+ * unread counts stay those of `before` until the last new reply shows, so no page loads past
+ * replies that are not drawn yet. Null once every new reply shows, or when `after` keeps none of
+ * the replies shown before.
+ */
+export function revealGrowth(
+  before: MergedThread,
+  after: MergedThread,
+  revealed: number,
+): MergedThread | null {
+  const had = new Set(before.replies.map(rowKey));
+  const first = after.replies.findIndex((reply) => had.has(rowKey(reply)));
+  const last = after.replies.findLastIndex((reply) => had.has(rowKey(reply)));
+  if (first === -1) return null;
+  const above = first;
+  const below = after.replies.length - 1 - last;
+  if (revealed >= Math.max(above, below)) return null;
+  return {
+    ...before,
+    replies: after.replies.slice(Math.max(0, first - revealed), last + 1 + revealed),
+  };
+}
+
+/**
  * An `after` cursor for a page that closes a gap, or null. Only the newest page moves: as replies
  * arrive its first reply moves on, past the replies the window must keep showing. Those run up
  * to the highest of the pinned reply and the before cursors (each before page ends right under
