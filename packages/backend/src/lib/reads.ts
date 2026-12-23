@@ -1211,7 +1211,8 @@ const BLOCKER_LISTS = ["needs", "blockedBy", "added", "removed"];
 
 /**
  * An event as the caller may see it: no blockers they cannot read, and no claim token hash. The
- * old build writes claims with a hash until the new build is promoted; 0012 cleans those rows.
+ * log holds none since migrations/0012_drop_task_claims.sql; reads drop the key anyway, so a hash
+ * never reaches a reader.
  */
 async function publicEvent(
   db: Reader,
