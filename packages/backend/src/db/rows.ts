@@ -196,9 +196,8 @@ export interface Link {
 
 /**
  * A task: a root with a status, at most one assignee (always a person, user:<handle>) and a
- * priority (D149, D157). n is the root's message number. The old claim columns (state, epoch,
- * claim, hold, result, reason, assignee_principal) stay in the table until
- * migrations/0012_drop_task_claims.sql; no code reads or writes them, so they are not here.
+ * priority (D149, D157). n is the root's message number. The table checks that the assignee is a
+ * person (migrations/0012_drop_task_claims.sql).
  */
 export interface Task {
   id: string;
