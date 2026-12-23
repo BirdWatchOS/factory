@@ -1,40 +1,28 @@
 // The thread's Opening post strip is pinned (sticky) inside the list. When Tab moves focus onto one
 // of its buttons, the browser may scroll the list to "reveal" it, though it is in view: the list
-// jumped up, the strip unmounted and focus went with it (seen at 375 px, after the strip's negative
-// scroll margin had fixed it at 1280). So keyboard focus onto the strip holds the list where it is
-// through the browser's scroll, which comes in the same frame. The scroll event is heard in the
-// capture phase, before the list's own scroll listeners, so none of them sees the jump.
+// jumped up, the strip unmounted and focus went with it. The strip's negative scroll margin stops
+// that on most screens, not on every one (seen at 375 px). The browser scrolls before the focus
+// event runs, so the thread notes where its list was when Tab went down, and when focus lands on
+// the strip in that same key press, puts the list back. Both happen before the next frame, so
+// nothing paints the jump and the list's scroll listeners see no change.
 
-/** How long a hold waits for the browser's scroll when no frame comes (a hidden tab). */
-export const HOLD_MS = 100;
+/** How long after Tab went down focus may land on the strip and still count as that key press. */
+export const TAB_MS = 100;
 
-/**
- * Keeps `scroller` at its scroll position through the next scroll in this frame. A user's own
- * scroll comes later, and is left alone.
- */
-export function holdScrollOnce(scroller: HTMLElement): void {
-  const top = scroller.scrollTop;
-  let done = false;
-  const end = () => {
-    if (done) return;
-    done = true;
-    clearTimeout(timer);
-    cancelAnimationFrame(frame);
-    scroller.removeEventListener("scroll", onScroll, { capture: true });
-  };
-  const onScroll = () => {
-    if (scroller.scrollTop !== top) scroller.scrollTop = top;
-    end();
-  };
-  scroller.addEventListener("scroll", onScroll, { capture: true });
-  // Scroll events run before animation frame callbacks in a frame, so this ends the hold after
-  // the browser's scroll, if any, and before anything the user does next.
-  const frame = requestAnimationFrame(end);
-  const timer = setTimeout(end, HOLD_MS);
+export type TabMark = { readonly top: number; readonly at: number };
+
+/** Where the list was when a key went down, if the key is Tab (or Shift+Tab). */
+export function markTab(key: string, scroller: HTMLElement | null, now: number): TabMark | null {
+  return key === "Tab" && scroller ? { top: scroller.scrollTop, at: now } : null;
 }
 
-/** Whether focus that moved onto `target` came from the keyboard (it shows a focus ring). */
-export function keyboardFocus(target: EventTarget | null): boolean {
-  const element = target as Partial<Element> | null;
-  return typeof element?.matches === "function" && element.matches(":focus-visible");
+/** Puts the list back where Tab found it, if the browser moved it. Says whether it did. */
+export function restoreAfterTab(
+  mark: TabMark | null,
+  scroller: HTMLElement | null,
+  now: number,
+): boolean {
+  if (!mark || !scroller || now - mark.at > TAB_MS || scroller.scrollTop === mark.top) return false;
+  scroller.scrollTop = mark.top;
+  return true;
 }
