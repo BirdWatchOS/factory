@@ -41,6 +41,11 @@ describe("panel context strip", () => {
     );
   });
 
+  it("tells the browser its buttons are in view, under the list's scroll padding", () => {
+    // Without it, Tab onto the strip scrolled the thread up and the strip took focus with it.
+    expect(strip(true)).toContain("[&amp;_button]:-scroll-mt-9");
+  });
+
   it("names the opening post and keeps the Linked jump as a sibling button", () => {
     const html = strip(true);
     expect(html).toContain(">Opening post</span>");
