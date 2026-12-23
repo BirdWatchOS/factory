@@ -71,10 +71,12 @@ the page colour alone in the thread panel and the description history window, wh
 grain.
 A code block's Copy tells screen readers it worked: `RichMarkdown` keeps a polite status line
 (`role="status"`) after text with code, which says "Copied" for 2 seconds after each copy.
-Streamdown's own "Copied" region appears together with its text, and screen readers do not read
-a region that appears that way. `chat.css` hides that region, so a screen reader that does read
-it never says "Copied" twice. `markdown-copy.test.tsx` clicks Copy in a DOM (jsdom) and checks
-that the status line says "Copied", so a Streamdown upgrade that drops `onCopy` fails a test.
+Streamdown's own "Copied" region appears together with its text, right after the Copy button,
+and most screen readers do not read a region that appears that way. `chat.css` hides that region
+with `display: none`, which takes it out of the accessibility tree, so no screen reader says
+"Copied" twice. `markdown-copy.test.tsx` clicks Copy in a DOM (jsdom) and checks that the status
+line says "Copied" and is the only "Copied" left in the accessibility tree, so a Streamdown
+upgrade that drops `onCopy` or moves its own region fails a test.
 `scroll-region.ts` makes a code block that scrolls sideways reachable by keyboard: while its lines
 are wider than the block, the element that scrolls gets `tabindex="0"`, the region role and a name
 such as "Code, ts", and it loses them once the lines fit. Where two texts show side by side

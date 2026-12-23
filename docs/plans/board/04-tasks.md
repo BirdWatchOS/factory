@@ -328,12 +328,15 @@ selection.
   named in the notice. The change notice shows at once, with Undo, and its words change in place
   when the server answers that some tasks did not change. Mod+Z gives the same Undo from the
   moment of the change, while it is still being saved (the earlier values show at once, and the
-  Undo's call waits for the answer), until its notice closes. The notice's Undo button still works
-  while the notice fades out. When Mod+Z comes while the change is being saved and the server then
-  saves none of it, the failure shows without Retry. One change notice shows at a time, for one
-  task or many: a newer change takes the older one's place, and its Undo goes with it. A
-  change with no notice of its own (a label change, a rename) closes it, so Mod+Z never undoes a
-  change older than the latest one.
+  Undo's call waits for the answer), while its notice shows, and after it closes until a minute
+  has passed since the change, another change is made or the person leaves the page, as in
+  Linear. An Undo after the notice closed shows the notice again. The notice's Undo button still
+  works while the notice fades out. When Mod+Z comes while the change is being saved and the
+  server then saves none of it, the failure shows without Retry. One change notice shows at a time, for one
+  task or many: a newer change takes the older one's place, and its Undo goes with it. Any
+  other change the person makes on the board (a label change, a rename, a description edit, a
+  blocker or link, a new task, a post, a delete, Send to agent) closes it, so Mod+Z never undoes
+  a change older than the latest one. Reading (a thread or channel marked read) is no change.
 - Focus after a change from the bar or its keys: when the change moves every selected row out of
   the view, the bar goes with its button, so the bar's menu hands focus to the row the change keeps
   focus on (the row a key opened the menu on, else the first changed row in the list). When some
@@ -342,10 +345,12 @@ selection.
   row's watch waits, so when the bar goes a moment later (on a touch screen the tapped button keeps
   focus) focus still lands on the row, never on the page. That row keeps focus wherever it moves; when it leaves the view, the row that took its place
   takes focus, or the list itself when it is empty, with a visible ring. This holds however the
-  rows were picked (J and X, Mod+A, the checkboxes) and however the change was made (S then a
-  number, the bar's menus). After an Undo, focus goes back to the list's row; when the change had
-  emptied the list, the list keeps focus until Undo brings the rows back, then the first of them
-  in the list takes it.
+  rows were picked (J and X, Mod+A, the checkboxes) and however the change was made (S, P, A or L
+  then a pick, the bar's menus). A clicked checkbox keeps focus, as in Linear, and a menu never
+  hands focus back to a part of the page that Tab cannot reach, so focus never falls to the top
+  bar. After an Undo, focus goes back to the list's row; when the change had emptied the list,
+  the list keeps focus until Undo brings the rows back, then the first of them in the list takes
+  it, with the ring the list showed.
 - A run token may not call it.
 
 ## Edits and deletes

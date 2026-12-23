@@ -43,6 +43,7 @@ import {
 import { createPortal, flushSync } from "react-dom";
 
 import { CopyButton } from "~/components/copy-button";
+import { noteBoardChange } from "~/data/board-change";
 import { call, callNow, callOnLeave } from "~/data/call";
 import { LinkPopover, type LinkDraft, linkDraftAt } from "~/features/chat/composer/link-popover";
 import {
@@ -870,9 +871,12 @@ export default function DescriptionEditor({
           ),
       });
     },
-    onUpdate: () => {
+    onUpdate: ({ editor: changed }) => {
       // Marked as changed; the Markdown is read when a save needs it.
       saver.current?.change();
+      // The person's own edit (someone else's text comes in with no focus here) is a change of
+      // its own: Mod+Z no longer undoes the latest task change (data/board-change.ts).
+      if (changed.isFocused) noteBoardChange();
       sendEditingHint();
     },
     onFocus: () => setFocused(true),

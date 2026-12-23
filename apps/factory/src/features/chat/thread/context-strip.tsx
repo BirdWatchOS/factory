@@ -1,6 +1,7 @@
 // The 36px row under the panel header while the opening post (or the task details) is scrolled
-// out of view: quiet jumps back to it and to the Linked section. It overlays the list, so showing
-// it never moves the replies.
+// out of view: quiet jumps back to it and to the Linked section. It sits at the top inside the
+// list, sticky (thread-view.tsx), so showing it never moves the replies, and a wheel, a swipe or a
+// scroll key over it scrolls the list.
 // After t3code@cba2f06 apps/web/src/components/settings/SettingsSidebarNav.tsx (stock row controls).
 import { Button } from "@birdwatch/factory-ui/src/vendor/t3code/components/ui/button";
 import { ChevronUpIcon } from "lucide-react";
@@ -33,9 +34,14 @@ export function ContextStrip({
   onLinked: () => void;
 }) {
   return (
+    // While the strip shows, the thread's list keeps its height clear with scroll-padding-top, so a
+    // focused reply never lands under it. The strip's own buttons sit in that padding, so the
+    // browser would scroll the list to "reveal" one that Tab focuses, though it is in view (the
+    // strip is sticky): the list jumped up and the strip went with focus. A negative scroll margin
+    // of the strip's height (h-9, CONTEXT_STRIP_PX) tells it they are in view already.
     <nav
       aria-label="Panel context"
-      className="absolute inset-x-0 top-0 z-10 flex h-9 items-center border-b border-border bg-background surface-grain pe-3 has-[[data-context-row-main]:hover]:bg-accent transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none"
+      className="absolute inset-x-0 top-0 z-10 flex h-9 items-center border-b border-border bg-background surface-grain pe-3 has-[[data-context-row-main]:hover]:bg-accent transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none [&_button]:-scroll-mt-9"
     >
       <Button
         variant="ghost"

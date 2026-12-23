@@ -100,6 +100,7 @@ import { PANEL_INSET_CLASS } from "~/shell/panel-width";
 
 import { openingScrollTop, openingScrollTopWithoutParent } from "./opening-scroll";
 import { ContextStrip } from "./context-strip";
+import { markTab, restoreAfterTab, type TabMark } from "./hold-scroll";
 import { KeepOnPrepend, type ListHead } from "./keep-on-prepend";
 import {
   CONTEXT_STRIP_PX,
@@ -523,6 +524,8 @@ function ThreadBody({
   const names = useActorNames();
   const { scrollToEnd, scrollToMessage, scrollToStart } = useMessageScroller();
   const viewport = useRef<HTMLDivElement>(null);
+  // Where the list was when Tab last went down (hold-scroll.ts).
+  const tabMark = useRef<TabMark | null>(null);
   const content = useRef<HTMLDivElement>(null);
   const visibility = useMessageScrollerVisibility();
   // True while the newest reply is below the fold, which is exactly when the pill shows.
@@ -1122,7 +1125,12 @@ function ThreadBody({
       rights={rights}
       {...(direct ? { linkTo: direct.linkTo } : {})}
     >
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        className="relative flex min-h-0 flex-1 flex-col"
+        onKeyDownCapture={(event) => {
+          tabMark.current = markTab(event.key, viewport.current, performance.now());
+        }}
+      >
         <MessageScroller>
           <MessageScrollerViewport
             // Named apart from the channel's list beside it ("Messages" by default), so the page has
@@ -1147,6 +1155,51 @@ function ThreadBody({
             preserveScrollOnPrepend={false}
             ref={viewport}
           >
+            {/* The context strip and the "N unread replies above" bar ride at the list's top inside
+              it: sticky and 0px tall, so they cover the replies without moving them, and a wheel,
+              a swipe or a scroll key over them scrolls the list as anywhere else in it. */}
+            <div
+              className="sticky top-0 z-10 h-0"
+              onFocus={() => {
+                // Tab onto the strip: the list stays where it is (hold-scroll.ts).
+                restoreAfterTab(tabMark.current, viewport.current, performance.now());
+                tabMark.current = null;
+              }}
+            >
+              <UnreadAboveBar
+                count={pages.unreadOlder}
+                onJump={pages.jumpToUnread}
+                top={stripShown ? CONTEXT_STRIP_PX : 0}
+              />
+              {stripShown ? (
+                <ContextStrip
+                  opening={
+                    root.task
+                      ? {
+                          kind: "task",
+                          title: taskTitle(root),
+                          state: root.task.status,
+                        }
+                      : {
+                          kind: "thread",
+                          actor: root.author.actor,
+                          author: namesLoading(names)
+                            ? null
+                            : authorDisplay(root.author.actor, names).name,
+                          preview: titleOf(root.text),
+                        }
+                  }
+                  linkCount={linkedTotal}
+                  showLinked={linkedTotal > 0 && !linkedLabelVisible}
+                  onOpening={() => {
+                    if (showOpening) scrollToStart();
+                    else pages.jumpToStart();
+                    focusHeading();
+                  }}
+                  onLinked={showOpening ? jumpToLinked : pages.jumpToStart}
+                />
+              ) : null}
+            </div>
             <KeepOnPrepend
               head={head}
               rowFor={rowFor}
@@ -1325,39 +1378,6 @@ function ThreadBody({
             onJump={pages.jumpToLatest}
           />
         </MessageScroller>
-        <UnreadAboveBar
-          count={pages.unreadOlder}
-          onJump={pages.jumpToUnread}
-          top={stripShown ? CONTEXT_STRIP_PX : 0}
-        />
-        {stripShown ? (
-          <ContextStrip
-            opening={
-              root.task
-                ? {
-                    kind: "task",
-                    title: taskTitle(root),
-                    state: root.task.status,
-                  }
-                : {
-                    kind: "thread",
-                    actor: root.author.actor,
-                    author: namesLoading(names)
-                      ? null
-                      : authorDisplay(root.author.actor, names).name,
-                    preview: titleOf(root.text),
-                  }
-            }
-            linkCount={linkedTotal}
-            showLinked={linkedTotal > 0 && !linkedLabelVisible}
-            onOpening={() => {
-              if (showOpening) scrollToStart();
-              else pages.jumpToStart();
-              focusHeading();
-            }}
-            onLinked={showOpening ? jumpToLinked : pages.jumpToStart}
-          />
-        ) : null}
       </div>
       {/* Clears the home indicator when the panel is a full-height sheet on phones. */}
       {/* Reserve the same scrollbar lane as the viewport, including when this box cannot scroll. */}

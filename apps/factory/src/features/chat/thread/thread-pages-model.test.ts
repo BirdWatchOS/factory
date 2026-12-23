@@ -6,12 +6,15 @@ import type { MessageView } from "~/lib/board";
 import {
   type EdgeWatch,
   gapCursor,
+  grewAtEdge,
   growWindow,
   LOAD_MARGIN_PX,
   livePages,
   sameScreenEffect,
   mergeThreadPages,
   openingFor,
+  REVEAL_STEP,
+  revealGrowth,
   openWindow,
   pinOf,
   rebaseEdges,
@@ -196,6 +199,77 @@ function fillGaps(window: ThreadWindow, newest: number): ThreadWindow {
     fill.push(gap);
   }
 }
+
+describe("a page joining the shown ones", () => {
+  const a = page(2, 201);
+  const b = page(202, 401);
+  const c = page(402, 601);
+  const d = page(602, 801);
+
+  it("counts a page shown again or landing at either edge, with the others unchanged", () => {
+    // Scrolling down: the page below shows again from the window.
+    expect(grewAtEdge([a, b, c], [a, b, c, d])).toBe(true);
+    // Scrolling up: the page above.
+    expect(grewAtEdge([b, c, d], [a, b, c, d])).toBe(true);
+    // A new page lands in the slot that waited for it, below or above.
+    expect(grewAtEdge([a, b, c, undefined], [a, b, c, d])).toBe(true);
+    expect(grewAtEdge([undefined, b, c, d], [a, b, c, d])).toBe(true);
+  });
+
+  it("does not count a window's first page, a jump, a trim, a slot still waiting or a changed page", () => {
+    expect(grewAtEdge([], [d])).toBe(false);
+    expect(grewAtEdge([undefined], [d])).toBe(false);
+    expect(grewAtEdge([a, b], [c, d])).toBe(false);
+    expect(grewAtEdge([a, b, c, d], [b, c, d])).toBe(false);
+    expect(grewAtEdge([a, b, c], [a, b, c, undefined])).toBe(false);
+    expect(grewAtEdge([a, b, c], [a, b, c])).toBe(false);
+    // A reply arrived on the newest page as the next one joined: it shows at once.
+    expect(grewAtEdge([a, b, c], [a, b, page(402, 602), d])).toBe(false);
+    // Pages in another order are another window.
+    expect(grewAtEdge([a, b], [b, a, c])).toBe(false);
+  });
+
+  const numbers = (merged: { replies: MessageView[] } | null) =>
+    merged === null
+      ? null
+      : [merged.replies[0]!.id, merged.replies.at(-1)!.id, merged.replies.length];
+
+  it("shows a page joining below a few replies at a time, nearest the replies shown first", () => {
+    const before = mergeThreadPages([a, b, c]);
+    const after = mergeThreadPages([a, b, c, d]);
+    expect(numbers(revealGrowth(before, after, 0))).toEqual(["2", "601", 600]);
+    expect(numbers(revealGrowth(before, after, REVEAL_STEP))).toEqual(["2", "651", 650]);
+    expect(numbers(revealGrowth(before, after, 150))).toEqual(["2", "751", 750]);
+    // The last step: every reply shows, and the list is the joined pages'.
+    expect(revealGrowth(before, after, 200)).toBeNull();
+    // The rows shown keep their reply objects, so they do not render again.
+    expect(revealGrowth(before, after, REVEAL_STEP)!.replies[0]).toBe(after.replies[0]);
+  });
+
+  it("shows a page joining above from the replies nearest the ones shown", () => {
+    const before = mergeThreadPages([b, c, d]);
+    const after = mergeThreadPages([a, b, c, d]);
+    expect(numbers(revealGrowth(before, after, REVEAL_STEP))).toEqual(["152", "801", 650]);
+    expect(revealGrowth(before, after, 200)).toBeNull();
+  });
+
+  it("keeps the edges and unread counts of what showed until the last step", () => {
+    const before = mergeThreadPages([page(2, 201, { older: null, next: "201", unreadNewer: 9 })]);
+    const after = mergeThreadPages([
+      page(2, 201, { older: null, next: "201", unreadNewer: 9 }),
+      page(202, 401, { older: "202", next: "401", unreadNewer: 4 }),
+    ]);
+    const step = revealGrowth(before, after, REVEAL_STEP)!;
+    expect([step.older, step.next, step.unreadNewer]).toEqual([null, "201", 9]);
+  });
+
+  it("shows replies filling a gap between shown ones at once, and a list with none shown before", () => {
+    const before = mergeThreadPages([a, c]);
+    const after = mergeThreadPages([a, b, c]);
+    expect(revealGrowth(before, after, 0)).toBeNull();
+    expect(revealGrowth(mergeThreadPages([a]), mergeThreadPages([c, d]), 0)).toBeNull();
+  });
+});
 
 describe("gaps between pages", () => {
   it("fills the gap above the newest page from the page above it", () => {

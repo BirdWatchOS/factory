@@ -86,6 +86,8 @@ export function useMarkChannelRead(): (mark: ChannelMark) => void {
     },
     {
       errorToast: false,
+      // Reading is no change: Mod+Z still undoes the latest task change.
+      boardChange: false,
       onError: (_error, args) => sentChannelMarks.delete(`${args.board}\u0000${args.channel}`),
     },
   );
@@ -157,6 +159,8 @@ export function useMarkThreadRead(): (mark: ThreadMark) => void {
     },
     {
       errorToast: false,
+      // Reading is no change: Mod+Z still undoes the latest task change.
+      boardChange: false,
       onError: (_error, args) => sentThreadMarks.delete(`${args.board}\u0000${args.root}`),
     },
   );
@@ -187,17 +191,22 @@ export function useMarkThreadRead(): (mark: ThreadMark) => void {
 
 /** Returns markInboxRead(board): every inbox thread read ("Mark all read"). */
 export function useMarkInboxRead(): (board: string) => void {
-  const { mutate } = useBoardMutation(api.board.markInboxRead, (store, args) => {
-    for (const { args: key, value } of store.getAllQueries(api.board.inbox)) {
-      if (!value || key.board !== args.board) continue;
-      const next = inboxWithRead(value, null);
-      if (next.inbox !== value) store.setQuery(api.board.inbox, key, next.inbox);
-    }
-    for (const { args: key, value } of store.getAllQueries(api.board.sidebar)) {
-      if (!value || key.board !== args.board) continue;
-      const next = sidebarWithMentionsRead(value, "all");
-      if (next !== value) store.setQuery(api.board.sidebar, key, next);
-    }
-  });
+  const { mutate } = useBoardMutation(
+    api.board.markInboxRead,
+    (store, args) => {
+      for (const { args: key, value } of store.getAllQueries(api.board.inbox)) {
+        if (!value || key.board !== args.board) continue;
+        const next = inboxWithRead(value, null);
+        if (next.inbox !== value) store.setQuery(api.board.inbox, key, next.inbox);
+      }
+      for (const { args: key, value } of store.getAllQueries(api.board.sidebar)) {
+        if (!value || key.board !== args.board) continue;
+        const next = sidebarWithMentionsRead(value, "all");
+        if (next !== value) store.setQuery(api.board.sidebar, key, next);
+      }
+    },
+    // Reading is no change: Mod+Z still undoes the latest task change.
+    { boardChange: false },
+  );
   return (board) => mutate({ board });
 }
