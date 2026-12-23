@@ -5,7 +5,9 @@ import type { MessageView } from "~/lib/board";
 import type { TasksPage } from "./queries";
 import {
   activeFilters,
+  allSummary,
   countsArgs,
+  emptyElsewhere,
   emptyKind,
   emptyText,
   filteredCounts,
@@ -14,6 +16,7 @@ import {
   labelFilter,
   labelFilterText,
   listGroups,
+  narrowedBy,
   NO_FILTERS,
   shownStatuses,
   taskRowFlag,
@@ -276,15 +279,66 @@ describe("words", () => {
     expect(emptyKind({ mine: true })).toBe("mine");
     expect(emptyKind({ view: "backlog" })).toBe("backlog");
     expect(emptyKind({})).toBe("active");
-    expect(emptyText("find", "db")).toBe("No tasks match “db”.");
-    expect(emptyText("find-filters", "regress")).toBe(
-      "No tasks match “regress” with these filters.",
+    expect(emptyText("find", { q: "db" })).toBe("No active tasks match “db”.");
+    expect(emptyText("find", { q: "db", view: "backlog" })).toBe("No backlog tasks match “db”.");
+    expect(emptyText("find", { q: "db", view: "all" })).toBe("No tasks match “db”.");
+    expect(emptyText("find-filters", { q: "regress", blocked: true })).toBe(
+      "No active tasks match “regress” with the Blocked filter.",
     );
     expect(emptyText("active")).toBe("No active tasks. Press C to create one.");
     expect(emptyText("backlog")).toBe("Nothing in the backlog.");
     expect(emptyText("all")).toBe("No tasks yet. Press C to create the first one.");
-    expect(emptyText("filters")).toBe("No tasks match these filters.");
-    expect(emptyText("mine")).toBe("Nothing is assigned to you.");
+    expect(emptyText("filters", { view: "backlog", status: ["todo"] })).toBe(
+      "No backlog tasks match the Status filter.",
+    );
+    expect(emptyText("mine", { mine: true })).toBe("No active tasks are assigned to you.");
+    expect(emptyText("mine", { mine: true, view: "all" })).toBe("Nothing is assigned to you.");
+  });
+
+  it("names the find text and the filters as the Filter menu does", () => {
+    expect(narrowedBy({})).toBeNull();
+    expect(narrowedBy({ view: "all", sort: "priority" })).toBeNull();
+    expect(narrowedBy({ q: "db" })).toBe("“db”");
+    expect(narrowedBy({ q: "db", priority: ["low"] })).toBe("“db” with the Priority filter");
+    expect(narrowedBy({ priority: ["low"], label: "area=db" })).toBe(
+      "the Priority and Label filters",
+    );
+    expect(narrowedBy({ mine: true, status: ["todo"], run: "failed" })).toBe(
+      "the Assigned to me, Status and Agent filters",
+    );
+  });
+
+  it("says where the matching tasks are when the view shows none of them", () => {
+    const tabs = { active: 4, backlog: 0, all: 4 };
+    // Backlog with find text, while 4 Todo tasks match: Active has them.
+    expect(emptyElsewhere({ view: "backlog", q: "e2e" }, tabs)).toEqual({
+      view: "active",
+      text: "4 active tasks match.",
+      action: "Show active tasks",
+    });
+    // Backlog with a Status filter for Todo.
+    expect(emptyElsewhere({ view: "backlog", status: ["todo"] }, { ...tabs, active: 1 })).toEqual({
+      view: "active",
+      text: "1 active task matches.",
+      action: "Show active tasks",
+    });
+    expect(emptyElsewhere({ q: "e2e" }, { active: 0, backlog: 2, all: 2 })).toMatchObject({
+      view: "backlog",
+      text: "2 backlog tasks match.",
+    });
+    // Only done or canceled tasks match: All has them.
+    expect(emptyElsewhere({ q: "e2e" }, { active: 0, backlog: 0, all: 3 })).toEqual({
+      view: "all",
+      text: "3 done or canceled tasks match.",
+      action: "Show all tasks",
+    });
+    expect(emptyElsewhere({ mine: true }, { active: 0, backlog: 2, all: 2 })).toMatchObject({
+      text: "2 backlog tasks are assigned to you.",
+    });
+    // All lists every status; an empty view with nothing narrowing it; nothing matches anywhere.
+    expect(emptyElsewhere({ view: "all", q: "e2e" }, tabs)).toBeNull();
+    expect(emptyElsewhere({ view: "backlog" }, tabs)).toBeNull();
+    expect(emptyElsewhere({ q: "e2e" }, { active: 0, backlog: 0, all: 0 })).toBeNull();
   });
 });
 
@@ -302,15 +356,41 @@ describe("the header line with filters", () => {
     const none = { ...counts.counts, todo: 0, in_progress: 0, in_review: 0, active: 0, backlog: 0 };
     // Nothing narrows the list: it is true of the board.
     expect(headerSummary({}, none)).toBe("No active tasks");
-    for (const view of [undefined, "backlog", "all"] as const) {
+    for (const view of [undefined, "backlog"] as const) {
       const search = view ? { view } : {};
-      // The find text, or a filter the counts apply, hides every one.
-      expect(headerSummary({ ...search, q: "regress" }, none)).toBe("No active tasks match");
-      expect(headerSummary({ ...search, q: "regress", blocked: true }, none)).toBe(
-        "No active tasks match",
+      // The find text, or a filter the counts apply, hides every one: the line names it.
+      expect(headerSummary({ ...search, q: "regress" }, none)).toBe(
+        "No active or backlog tasks match “regress”",
       );
-      expect(headerSummary({ ...search, mine: true }, none)).toBe("No active tasks match");
+      expect(headerSummary({ ...search, q: "regress", blocked: true }, none)).toBe(
+        "No active or backlog tasks match “regress” with the Blocked filter",
+      );
+      expect(headerSummary({ ...search, mine: true }, none)).toBe(
+        "No active or backlog tasks are assigned to you",
+      );
     }
+    // All counts every status it lists: the 7 done tasks show there.
+    expect(headerSummary({ view: "all", q: "regress" }, none)).toBe("7 done");
+    const nothing = { ...none, done: 0, all: 0 };
+    expect(headerSummary({ view: "all", q: "e2e", priority: ["low"] }, nothing)).toBe(
+      "No tasks match “e2e” with the Priority filter",
+    );
+  });
+
+  it("counts every task All shows", () => {
+    expect(allSummary(counts.counts)).toBe("12 active · 3 in review · 4 backlog · 7 done");
+    expect(headerSummary({ view: "all" }, counts.counts)).toBe(
+      "12 active · 3 in review · 4 backlog · 7 done",
+    );
+    // A Status filter for Canceled in All: the line counts the canceled tasks the list shows.
+    const board = { ...counts.counts, canceled: 68, all: 91 };
+    expect(headerSummary({ view: "all", status: ["canceled"] }, board)).toBe("68 canceled");
+    expect(headerSummary({ status: ["canceled"] }, board)).toBe(
+      "None of the 16 active and backlog tasks match the Status filter",
+    );
+    expect(
+      allSummary({ ...board, active: 0, in_review: 0, backlog: 0, done: 0, canceled: 0 }),
+    ).toBe("No tasks");
   });
 
   it("says how many tasks only the Status filter hides", () => {
@@ -323,13 +403,20 @@ describe("the header line with filters", () => {
       in_review: 0,
       active: 4,
       done: 0,
+      all: 4,
     };
-    for (const view of [undefined, "backlog", "all"] as const) {
+    for (const view of [undefined, "backlog"] as const) {
       const search = { ...(view ? { view } : {}), q: "e2e-p7-a", status: ["done" as const] };
       expect(headerSummary(search, found)).toBe(
         "None of the 4 active tasks match the Status filter",
       );
     }
+    expect(headerSummary({ view: "all", q: "e2e-p7-a", status: ["done"] }, found)).toBe(
+      "None of the 4 tasks match the Status filter",
+    );
+    expect(headerSummary({ view: "all", status: ["done"] }, { ...found, todo: 1, all: 1 })).toBe(
+      "The 1 task doesn't match the Status filter",
+    );
     expect(headerSummary({ status: ["done"] }, { ...found, todo: 1, active: 1 })).toBe(
       "The 1 active task doesn't match the Status filter",
     );

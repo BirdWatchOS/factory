@@ -3,6 +3,7 @@
 // and Blocked flag, and the blocker's Blocking list and count.
 import { useQueryClient } from "@tanstack/react-query";
 
+import { noteBoardChange } from "~/data/board-change";
 import type { OptimisticLocalStore } from "~/data/local-store";
 import { sendMutation, useBoardMutation } from "~/data/mutations";
 import {
@@ -176,8 +177,10 @@ export function useSetBlocker(): (
 ) => Promise<unknown> {
   const queryClient = useQueryClient();
   const me = useMe();
-  return (board, edge) =>
-    sendMutation(
+  return (board, edge) => {
+    // A change of its own: Mod+Z no longer undoes the latest task change (data/board-change.ts).
+    noteBoardChange();
+    return sendMutation(
       queryClient,
       api.board.setBlockers,
       {
@@ -187,4 +190,5 @@ export function useSetBlocker(): (
       },
       (store) => applyBlocker(store, board, edge, me, Date.now()),
     );
+  };
 }

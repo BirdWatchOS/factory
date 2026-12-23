@@ -426,8 +426,10 @@ export function SelectionCheckbox({
         aria-label={label}
         checked={selected}
         onClick={onClick}
-        // Hidden until hovered: x selects from the keyboard, so Tab skips it until then.
-        tabIndex={any || selected ? undefined : -1}
+        // Hidden until hovered: x selects from the keyboard, so Tab skips it until then. Always
+        // a number: undefined would drop Base UI's own tabIndex, and a click would then leave
+        // focus on no control (the page's main region), as in Linear it stays on the checkbox.
+        tabIndex={any || selected ? 0 : -1}
       />
     </span>
   );

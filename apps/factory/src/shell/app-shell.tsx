@@ -75,7 +75,7 @@ import {
   useShell,
 } from "./shell-context";
 import { useTaskHotkeys } from "~/features/tasks/task-keys";
-import { useUndoKey } from "~/features/tasks/undo";
+import { leaveUndoPage, useUndoKey } from "~/features/tasks/undo";
 import { SHORTCUTS, shortcutText, useIsMac, useShellHotkeys } from "./shortcuts";
 import { BoardSidebar } from "./sidebar/board-sidebar";
 import { channelOrder } from "./sidebar/channel-tree-model";
@@ -327,8 +327,10 @@ function ShellProvider({ board, me, children }: { board: string; me: Me; childre
     openShortcuts: () => setShortcutsOpen(true),
     openDirectMessages: () => void navigate({ to: DIRECT_LIST_ROUTE, params: { board } }),
   });
-  // Mod+Z undoes the latest task change while its notice shows, on one task or many.
+  // Mod+Z undoes the latest task change, on one task or many, while its notice shows and for a
+  // while after, until you leave the page.
   useUndoKey();
+  usePathEffect(leaveUndoPage);
   // S, P, A, L and I on a focused task row or the open task panel; C in the task panel.
   useTaskHotkeys({
     newTask: openNewTask,

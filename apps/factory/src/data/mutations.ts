@@ -1,7 +1,8 @@
 // Writes go through TanStack Query's useMutation (isPending, useMutationState, retries by hand).
 // When a mutation starts, its call joins the line of writes (data/call.ts), so writes reach the
 // server in the order they were made, and its optimistic change shows at once (data/writes.ts).
-// A refused write puts back what its change replaced.
+// A refused write puts back what its change replaced. Every board mutation but a read mark is a
+// person's change (data/board-change.ts): it ends the latest task change's Undo.
 //
 // No TanStack `scope`: a scoped mutation waits for the one before it, so its optimistic row
 // would not show until then. data/call.ts already sends one tab's writes in order.
@@ -14,6 +15,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
+import { noteBoardChange } from "~/data/board-change";
 import { call } from "~/data/call";
 import type { OptimisticUpdate } from "~/data/local-store";
 import { runWrite } from "~/data/writes";
@@ -36,6 +38,11 @@ export interface BoardMutationOptions<Args, Result> {
   gcTime?: number;
   /** The error toast. false: none (the caller shows the error itself). Default: errorText. */
   errorToast?: false | ((error: Error, args: Args) => string);
+  /**
+   * false: the write is no change the person made (a read mark), so Mod+Z still undoes the
+   * latest task change (data/board-change.ts). Default: true.
+   */
+  boardChange?: boolean;
   onSuccess?: (result: Result, args: Args) => void;
   onError?: (error: Error, args: Args) => void;
   onSettled?: (result: Result | undefined, error: Error | null, args: Args) => void;
@@ -79,10 +86,13 @@ export function useBoardMutation<Mutation extends FunctionReference<"mutation">>
   options: BoardMutationOptions<FunctionArgs<Mutation>, FunctionReturnType<Mutation>> = {},
 ): UseMutationResult<FunctionReturnType<Mutation>, Error, FunctionArgs<Mutation>> {
   const queryClient = useQueryClient();
-  const { mutationKey, gcTime, errorToast, onSuccess, onError, onSettled } = options;
+  const { mutationKey, gcTime, errorToast, boardChange, onSuccess, onError, onSettled } = options;
   return useMutation<FunctionReturnType<Mutation>, Error, FunctionArgs<Mutation>>({
     mutationKey: mutationKey ?? [getFunctionName(mutation)],
-    mutationFn: (args) => sendMutation(queryClient, mutation, args, optimistic),
+    mutationFn: (args) => {
+      if (boardChange !== false) noteBoardChange();
+      return sendMutation(queryClient, mutation, args, optimistic);
+    },
     ...(gcTime !== undefined ? { gcTime } : {}),
     onSuccess: (result, args) => onSuccess?.(result, args),
     onError: (error, args) => {
