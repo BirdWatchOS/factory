@@ -100,7 +100,7 @@ import { PANEL_INSET_CLASS } from "~/shell/panel-width";
 
 import { openingScrollTop, openingScrollTopWithoutParent } from "./opening-scroll";
 import { ContextStrip } from "./context-strip";
-import { holdScrollOnce, keyboardFocus } from "./hold-scroll";
+import { markTab, restoreAfterTab, type TabMark } from "./hold-scroll";
 import { KeepOnPrepend, type ListHead } from "./keep-on-prepend";
 import {
   CONTEXT_STRIP_PX,
@@ -524,6 +524,8 @@ function ThreadBody({
   const names = useActorNames();
   const { scrollToEnd, scrollToMessage, scrollToStart } = useMessageScroller();
   const viewport = useRef<HTMLDivElement>(null);
+  // Where the list was when Tab last went down (hold-scroll.ts).
+  const tabMark = useRef<TabMark | null>(null);
   const content = useRef<HTMLDivElement>(null);
   const visibility = useMessageScrollerVisibility();
   // True while the newest reply is below the fold, which is exactly when the pill shows.
@@ -1123,7 +1125,12 @@ function ThreadBody({
       rights={rights}
       {...(direct ? { linkTo: direct.linkTo } : {})}
     >
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        className="relative flex min-h-0 flex-1 flex-col"
+        onKeyDownCapture={(event) => {
+          tabMark.current = markTab(event.key, viewport.current, performance.now());
+        }}
+      >
         <MessageScroller>
           <MessageScrollerViewport
             // Named apart from the channel's list beside it ("Messages" by default), so the page has
@@ -1153,11 +1160,10 @@ function ThreadBody({
               a swipe or a scroll key over them scrolls the list as anywhere else in it. */}
             <div
               className="sticky top-0 z-10 h-0"
-              onFocus={(event) => {
+              onFocus={() => {
                 // Tab onto the strip: the list stays where it is (hold-scroll.ts).
-                if (viewport.current && keyboardFocus(event.target)) {
-                  holdScrollOnce(viewport.current);
-                }
+                restoreAfterTab(tabMark.current, viewport.current, performance.now());
+                tabMark.current = null;
               }}
             >
               <UnreadAboveBar
